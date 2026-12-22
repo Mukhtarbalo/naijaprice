@@ -43,7 +43,6 @@ export default function Index() {
   const filtered = useMemo(() => products.filter(p => (category === "All items" || p.category === category) && p.name.toLowerCase().includes(query.toLowerCase())), [category, query]);
   const basketTotal = Object.entries(basket).reduce((sum, [name, qty]) => sum + (products.find(p => p.name === name)?.prices[0].price ?? 0) * qty, 0);
   const cheapest = (product: Product) => product.prices.reduce((a, b) => a.price < b.price ? a : b);
-  const changeRole = (_next: Role) => { setTab("Overview"); };
   const updateBasket = (name: string, qty: number) => { const next = { ...basket }; if (qty <= 0) delete next[name]; else next[name] = qty; setBasket(next); persist("pl-basket", next); };
   const addAlert = () => { const price = Number(alertTarget); if (!price || price < 1) return toast.error("Enter a valid target price"); const next = [...alerts, { name: alertName, target: price }]; setAlerts(next); persist("pl-alerts", next); setAlertForm(false); setAlertTarget(""); toast.success("Price alert saved"); };
   const addSubmission = () => { const price = Number(formPrice); if (!formName.trim() || !price || price < 1 || !formMarket) return toast.error("Add a product, market and valid price"); const next = [{ name: formName.trim(), market: formMarket, price, status: "Pending review" }, ...submissions]; setSubmissions(next); persist("pl-submissions", next); setShowForm(false); setFormName(""); setFormPrice(""); toast.success("Price submitted for admin review"); };
