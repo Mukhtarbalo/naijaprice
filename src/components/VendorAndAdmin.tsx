@@ -1,12 +1,16 @@
 import { useState } from "react";
 import {
   AlertTriangle,
+  Award,
+  BadgeCheck,
   Camera,
   Check,
+  Database,
   MapPin,
   Pencil,
   Plus,
   ShieldCheck,
+  Star,
   Store,
   Tag,
   Trash2,
@@ -50,7 +54,8 @@ export function VendorListingsPanel({
         <div>
           <h3 className="text-lg font-extrabold">Your product listings</h3>
           <p className="mt-1 text-sm text-[#7d887f]">
-            Upload products, update prices, and manage your store catalogue (demo mode).
+            Upload products, update prices, and manage your store catalogue. Paid vendor placements
+            stay separate from organic price rankings.
           </p>
         </div>
         <button
@@ -134,15 +139,26 @@ export function VendorProfilePanel({
 
   return (
     <section className="mt-6 rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6">
-      <div className="flex items-start gap-3">
-        <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[#eaf4e9] text-[#147b55]">
-          <Store size={22} />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[#eaf4e9] text-[#147b55]">
+            <Store size={22} />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-lg font-extrabold">Business profile</h3>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#eaf5e9] px-2.5 py-0.5 text-[10px] font-extrabold text-[#147b55]">
+                <BadgeCheck size={12} /> {profile.verified ? "VERIFIED DEMO" : "PENDING"}
+              </span>
+            </div>
+            <p className="mt-1 text-sm text-[#7d887f]">
+              Manage your store profile, market location, and customer contact details.
+            </p>
+          </div>
         </div>
-        <div>
-          <h3 className="text-lg font-extrabold">Business profile</h3>
-          <p className="mt-1 text-sm text-[#7d887f]">
-            Keep your market location and business details up to date (saved locally in demo mode).
-          </p>
+        <div className="inline-flex items-center gap-1 rounded-xl bg-[#fff7e6] px-3 py-1.5 text-xs font-extrabold text-[#94671d]">
+          <Star size={14} className="fill-[#e6a43b] text-[#e6a43b]" /> {profile.rating.toFixed(1)}{" "}
+          (sample rating)
         </div>
       </div>
 
@@ -215,15 +231,39 @@ export function AdminSubmissionsPanel({
   submissions: PriceSubmission[];
   onReview: (id: string, status: SubmissionStatus) => void;
 }) {
+  const [filter, setFilter] = useState<"All" | SubmissionStatus>("All");
+  const visible =
+    filter === "All" ? submissions : submissions.filter((s) => s.status === filter);
+
   return (
     <section className="mt-6 rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6">
-      <h3 className="text-lg font-extrabold">Community price review queue</h3>
-      <p className="mt-1 text-sm text-[#7d887f]">
-        Only approved submissions appear as verified prices. Approve, flag, or reject reports below.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-extrabold">Community price verification queue</h3>
+          <p className="mt-1 text-sm text-[#7d887f]">
+            Review contributor trust scores, observed dates, and units before publishing verified
+            prices.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {(["All", "Pending review", "Approved", "Flagged", "Rejected"] as const).map((f) => (
+            <button
+              key={f}
+              onClick={() => setFilter(f)}
+              className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                filter === f
+                  ? "bg-[#147b55] text-white"
+                  : "border border-[#e4e7df] bg-[#fcfcf9] text-[#5c6f62] hover:bg-[#f0f4ed]"
+              }`}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="mt-4 divide-y divide-[#efefe9]">
-        {submissions.map((s) => (
+        {visible.map((s) => (
           <div key={s.id} className="flex flex-wrap items-center gap-3 py-4">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2 text-sm font-extrabold">
@@ -234,6 +274,10 @@ export function AdminSubmissionsPanel({
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#839087]">
                 <span>{s.market}</span>
                 <span>Observed: {s.date}</span>
+                <span className="inline-flex items-center gap-1 font-semibold text-[#3f5c49]">
+                  <Award size={12} className="text-[#e6a43b]" /> {s.contributor} · Trust{" "}
+                  {s.trustScore}%
+                </span>
                 {s.photoName && (
                   <span className="inline-flex items-center gap-1 text-[#147b55]">
                     <Camera size={12} /> {s.photoName}
@@ -284,9 +328,9 @@ export function AdminSubmissionsPanel({
             </div>
           </div>
         ))}
-        {submissions.length === 0 && (
+        {visible.length === 0 && (
           <p className="py-8 text-center text-sm text-[#839087]">
-            No submissions in the review queue.
+            No submissions match the selected filter.
           </p>
         )}
       </div>
@@ -318,7 +362,7 @@ export function AdminUsersPanel({
 
   return (
     <div className="mt-6 space-y-5">
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-4">
         <div className="rounded-[20px] border border-[#ebe9df] bg-white p-5">
           <Users className="text-[#16835b]" />
           <div className="mt-4 text-2xl font-extrabold">1,240</div>
@@ -335,6 +379,11 @@ export function AdminUsersPanel({
           <ShieldCheck className="text-[#16835b]" />
           <div className="mt-4 text-2xl font-extrabold">{submissions}</div>
           <div className="mt-1 text-xs text-[#7d887f]">Local demo submissions</div>
+        </div>
+        <div className="rounded-[20px] border border-[#ead9b5] bg-[#fffaf0] p-5">
+          <Database className="text-[#94671d]" />
+          <div className="mt-4 text-lg font-extrabold text-[#785819]">Neon ready</div>
+          <div className="mt-1 text-xs text-[#8b6d31]">Add `DATABASE_URL` to connect live</div>
         </div>
       </div>
 
@@ -379,11 +428,12 @@ export function AdminUsersPanel({
         <div className="flex items-start gap-3">
           <AlertTriangle className="mt-0.5 shrink-0 text-[#bd8c39]" size={18} />
           <div>
-            <div className="text-sm font-extrabold">Demo role preview notice</div>
+            <div className="text-sm font-extrabold">Admin role preview & security</div>
             <p className="mt-1 text-xs leading-5 text-[#7d887f]">
-              Changes made in this preview persist in your browser only. Real server-side RBAC is
-              enforced inside <code>server/middleware/auth.ts</code> and{" "}
-              <code>server/utils/authorization.ts</code> once connected to PostgreSQL.
+              Changes in this preview persist in your browser only. Real server-side RBAC is
+              enforced in <code>server/middleware/auth.ts</code> and{" "}
+              <code>server/utils/authorization.ts</code> once <code>DATABASE_URL</code> and{" "}
+              <code>NEON_AUTH_BASE_URL</code> are configured.
             </p>
           </div>
         </div>
@@ -413,6 +463,7 @@ export function AdminMarketsPanel({
       state: state.trim(),
       area: area.trim() || city.trim(),
       status: "Planned",
+      transportFrom: {},
     });
     setName("");
     setCity("");

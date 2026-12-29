@@ -7,10 +7,13 @@ import {
   Check,
   CircleDollarSign,
   CircleHelp,
+  Compass,
+  Home,
   MapPin,
   Menu,
   Package,
   Plus,
+  Scale,
   Search,
   ShieldCheck,
   ShoppingBasket,
@@ -21,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { AiShoppingAssistant } from "@/components/AiShoppingAssistant";
 import { ConsumerBasket } from "@/components/ConsumerBasket";
 import { MarketInsights } from "@/components/MarketInsights";
 import {
@@ -38,13 +42,15 @@ import {
 import {
   calculateBasketByMarket,
   cheapestPrice,
-  highestPrice,
+  getPriceIntelligence,
   INITIAL_CATEGORIES,
   INITIAL_MARKETS,
   INITIAL_PRODUCTS,
   loadSaved,
+  matchesProductQuery,
   money,
   saveLocal,
+  USER_LOCATIONS,
   type MarketDirectoryItem,
   type PriceAlert,
   type PriceSubmission,
@@ -59,6 +65,9 @@ const TODAY = new Date().toISOString().slice(0, 10);
 
 export default function Index() {
   const [role, setRole] = useState<Role>(() => loadSaved<Role>("pl-role", "consumer"));
+  const [userLocation, setUserLocation] = useState<string>(() =>
+    loadSaved<string>("pl-location", USER_LOCATIONS[0]),
+  );
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All items");
   const [tab, setTab] = useState("Overview");
@@ -74,11 +83,25 @@ export default function Index() {
   const [basket, setBasket] = useState<Record<string, number>>(() =>
     loadSaved("pl-basket", { "Local rice": 1, Tomatoes: 1, "White beans": 2 }),
   );
-  const [budget, setBudget] = useState<number>(() => loadSaved("pl-budget", 110000));
+  const [budget, setBudget] = useState<number>(() => loadSaved("pl-budget", 115000));
   const [alerts, setAlerts] = useState<PriceAlert[]>(() =>
     loadSaved("pl-alerts", [
-      { id: "a1", name: "Local rice", target: 76500, createdAt: TODAY },
-      { id: "a2", name: "Palm oil", target: 13000, createdAt: TODAY },
+      {
+        id: "a1",
+        name: "Local rice",
+        target: 76500,
+        location: "Nyanya Market",
+        channel: "In-app",
+        createdAt: TODAY,
+      },
+      {
+        id: "a2",
+        name: "Palm oil",
+        target: 13000,
+        location: "Wuse Market",
+        channel: "In-app",
+        createdAt: TODAY,
+      },
     ]),
   );
   const [submissions, setSubmissions] = useState<PriceSubmission[]>(() =>
@@ -90,7 +113,21 @@ export default function Index() {
         price: 8200,
         unit: "paint bucket",
         date: TODAY,
+        contributor: "Amina S.",
+        trustScore: 92,
         status: "Pending review",
+        submittedAt: TODAY,
+      },
+      {
+        id: "s2",
+        name: "Local rice",
+        market: "Wuse Market",
+        price: 78500,
+        unit: "50kg bag",
+        date: TODAY,
+        contributor: "Chidi O.",
+        trustScore: 88,
+        status: "Approved",
         submittedAt: TODAY,
       },
     ]),
@@ -102,6 +139,8 @@ export default function Index() {
       specialty: "Grains & cooking oils",
       phone: "",
       description: "Quality staple food items measured accurately.",
+      verified: true,
+      rating: 4.7,
     }),
   );
   const [vendors, setVendors] = useState<VendorListing[]>(() =>
@@ -139,6 +178,12 @@ export default function Index() {
     toast.info(`Switched to ${nextRole} demo preview`);
   };
 
+  const changeLocation = (loc: string) => {
+    setUserLocation(loc);
+    saveLocal("pl-location", loc);
+    toast.success(`Location set to ${loc}`);
+  };
+
   const nav =
     role === "consumer"
       ? ["Overview", "Compare prices", "My basket", "Price alerts", "Insights"]
@@ -146,23 +191,22 @@ export default function Index() {
         ? ["Overview", "My listings", "Business profile", "Market insights"]
         : ["Overview", "Submissions", "Users & vendors", "Market data", "Reports"];
 
-  const filtered = useMemo(
+  const filteredWithMatches = useMemo(
     () =>
-      products.filter(
-        (p) =>
-          (category === "All items" || p.category === category) &&
-          p.name.toLowerCase().includes(query.toLowerCase()),
-      ),
+      products
+        .map((p) => ({ product: p, q: matchesProductQuery(p, query) }))
+        .filter(({ product, q }) => (category === "All items" || product.category === category) && q.match),
     [category, products, query],
   );
 
-  const basketTotals = useMemo(
-    () => calculateBasketByMarket(basket, products),
-    [basket, products],
+  const basketAnalysis = useMemo(
+    () => calculateBasketByMarket(basket, products, userLocation, markets),
+    [basket, products, userLocation, markets],
   );
-  const bestBasket = basketTotals[0] ?? { market: "Nyanya Market", total: 0 };
-  const worstBasket = basketTotals[basketTotals.length - 1] ?? bestBasket;
-  const basketSavings = Math.max(0, worstBasket.total - bestBasket.total);
+  const bestBasketTotal = basketAnalysis.recommendSplit
+    ? basketAnalysis.split.total
+    : basketAnalysis.bestSingle.total;
+  const basketSavings = Math.max(0, basketAnalysis.worstSingle.total - bestBasketTotal);
 
   const triggeredAlerts = useMemo(
     () =>
@@ -193,7 +237,14 @@ export default function Index() {
     }
     const next: PriceAlert[] = [
       ...alerts,
-      { id: `a-${Date.now()}`, name: alertName, target, createdAt: TODAY },
+      {
+        id: `a-${Date.now()}`,
+        name: alertName,
+        target,
+        location: userLocation,
+        channel: "In-app",
+        createdAt: TODAY,
+      },
     ];
     setAlerts(next);
     saveLocal("pl-alerts", next);
@@ -221,6 +272,8 @@ export default function Index() {
         unit: formUnit.trim(),
         date: formDate,
         photoName: photoName || undefined,
+        contributor: "You (Demo)",
+        trustScore: 75,
         status: "Pending review",
         submittedAt: TODAY,
       },
@@ -288,7 +341,20 @@ export default function Index() {
   };
 
   const reviewSubmission = (id: string, status: SubmissionStatus) => {
-    const next = submissions.map((s) => (s.id === id ? { ...s, status } : s));
+    const next = submissions.map((s) =>
+      s.id === id
+        ? {
+            ...s,
+            status,
+            trustScore:
+              status === "Approved"
+                ? Math.min(100, s.trustScore + 2)
+                : status === "Rejected"
+                  ? Math.max(10, s.trustScore - 5)
+                  : s.trustScore,
+          }
+        : s,
+    );
     setSubmissions(next);
     saveLocal("pl-submissions", next);
     toast.success(`Submission marked as ${status}`);
@@ -320,8 +386,14 @@ export default function Index() {
 
   const pendingCount = submissions.filter((s) => s.status === "Pending review").length;
 
+  const jumpToConsumerTab = (targetTab: string) => {
+    setRole("consumer");
+    setTab(targetTab);
+    document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" });
+  };
+
   return (
-    <div className="min-h-screen bg-[#f8f7f1] text-[#23342b]">
+    <div className="min-h-screen bg-[#f8f7f1] pb-20 text-[#23342b] sm:pb-0">
       <header className="sticky top-0 z-40 border-b border-[#e8e6dc] bg-[#fffefa]/95 backdrop-blur">
         <div className="mx-auto flex h-[72px] max-w-[1440px] items-center justify-between px-4 sm:px-8">
           <a href="#home" className="flex items-center gap-2.5">
@@ -340,9 +412,11 @@ export default function Index() {
             <a
               className="text-sm font-semibold text-[#516056] hover:text-[#147b55]"
               href="#dashboard"
-              onClick={() => setTab(role === "consumer" ? "Insights" : role === "vendor" ? "Market insights" : "Reports")}
+              onClick={() =>
+                setTab(role === "consumer" ? "Insights" : role === "vendor" ? "Market insights" : "Reports")
+              }
             >
-              Market insights
+              Price Intelligence
             </a>
             <a className="text-sm font-semibold text-[#516056] hover:text-[#147b55]" href="#impact">
               Our impact
@@ -373,11 +447,7 @@ export default function Index() {
               {mobileMenu ? <X /> : <Menu />}
             </button>
             <button
-              onClick={() => {
-                setRole("consumer");
-                setTab("Price alerts");
-                document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" });
-              }}
+              onClick={() => jumpToConsumerTab("Price alerts")}
               className="relative rounded-xl border border-[#e8e6dc] bg-white p-2.5 text-[#147b55]"
               aria-label="Alerts"
             >
@@ -429,8 +499,8 @@ export default function Index() {
           <div className="flex items-center gap-2">
             <Sparkles size={15} className="shrink-0" />
             <span>
-              DEMO MODE · Prices and metrics are illustrative sample data, not live market quotes.
-              Changes save in this browser until PostgreSQL (`DATABASE_URL`) is connected.
+              DEMO MODE · Sample prices & estimates only (not live market feeds). Preview all 3
+              roles:
             </span>
           </div>
           <div className="flex items-center gap-1 rounded-lg bg-white/80 p-1">
@@ -452,16 +522,17 @@ export default function Index() {
         <section className="relative mt-5 overflow-hidden rounded-[28px] bg-[#eaf2e8] px-6 py-9 sm:px-10 lg:px-14 lg:py-12">
           <div className="relative z-10 max-w-[650px]">
             <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#cbdcc8] bg-white/70 px-3 py-1.5 text-xs font-bold text-[#147b55]">
-              <span className="h-2 w-2 rounded-full bg-[#e7a63c]" /> MADE FOR EVERYDAY NIGERIANS
+              <span className="h-2 w-2 rounded-full bg-[#e7a63c]" /> NIGERIA&apos;S SMART SHOPPING
+              INTELLIGENCE
             </div>
-            <h1 className="max-w-[600px] text-[34px] font-extrabold leading-[1.1] tracking-[-1.6px] text-[#1d392b] sm:text-[50px]">
-              Shop smarter.
+            <h1 className="max-w-[620px] text-[34px] font-extrabold leading-[1.08] tracking-[-1.6px] text-[#1d392b] sm:text-[50px]">
+              Know the price.
               <br />
               <span className="text-[#16835b]">Stretch every naira.</span>
             </h1>
-            <p className="mt-4 max-w-[465px] text-sm leading-6 text-[#52675a] sm:text-base">
-              Compare everyday food prices across Abuja markets, plan a budget-friendly basket, and
-              spot price trends before you shop.
+            <p className="mt-4 max-w-[490px] text-sm leading-6 text-[#52675a] sm:text-base">
+              Compare hyperlocal Abuja markets, optimize your full basket with transport costs, and
+              search in English, Hausa, Yoruba, Igbo, or Pidgin.
             </p>
             <p className="mt-2 text-xs font-semibold text-[#62776a]">
               See Prices. Predict Changes. Make Better Decisions.
@@ -499,16 +570,18 @@ export default function Index() {
                 <span className="text-4xl">🧅</span>
               </div>
               <div className="flex items-center justify-between rounded-2xl bg-[#fffaf0] px-4 py-3">
-                <span className="text-sm font-extrabold text-[#36563d]">Best basket</span>
+                <span className="text-sm font-extrabold text-[#36563d]">Optimized basket</span>
                 <span className="rounded-full bg-[#e9f2e6] px-3 py-1 text-xs font-bold text-[#147b55]">
-                  {money(bestBasket.total)}
+                  {money(bestBasketTotal)}
                 </span>
               </div>
             </div>
             <div className="absolute right-4 top-4 rounded-2xl bg-white p-4 shadow-lg">
               <div className="flex items-center gap-2 text-xs font-bold text-[#6d7a70]">
                 <MapPin size={13} className="text-[#147b55]" />{" "}
-                {bestBasket.market.toUpperCase()}
+                {basketAnalysis.recommendSplit
+                  ? "SPLIT ROUTE"
+                  : basketAnalysis.bestSingle.market.toUpperCase()}
               </div>
               <div className="mt-1 text-lg font-extrabold text-[#147b55]">
                 Save {money(basketSavings)}
@@ -525,8 +598,19 @@ export default function Index() {
         <section id="dashboard" className="scroll-mt-24 pt-9">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div>
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[1.5px] text-[#16835b]">
-                <MapPin size={14} /> Abuja, Nigeria · {role} view
+              <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-[1.3px] text-[#16835b]">
+                <MapPin size={14} /> Starting from:
+                <select
+                  value={userLocation}
+                  onChange={(e) => changeLocation(e.target.value)}
+                  className="rounded-lg border border-[#d6e2d4] bg-white px-2 py-1 text-[11px] font-extrabold normal-case tracking-normal text-[#1d392b] outline-none"
+                >
+                  {USER_LOCATIONS.map((loc) => (
+                    <option key={loc} value={loc}>
+                      {loc}
+                    </option>
+                  ))}
+                </select>
               </div>
               <h2 className="mt-1 text-2xl font-extrabold tracking-[-.8px] sm:text-[30px]">
                 {role === "consumer"
@@ -537,10 +621,10 @@ export default function Index() {
               </h2>
               <p className="mt-1 text-sm text-[#748078]">
                 {role === "consumer"
-                  ? "Compare sample prices, plan your basket, and track price alerts."
+                  ? "Compare hyperlocal prices, optimize your basket with transport, and track alerts."
                   : role === "vendor"
                     ? "Manage your business profile, upload products, and update prices."
-                    : "Review community price submissions, markets, categories, and insights."}
+                    : "Verify community prices, monitor contributor trust scores, and manage markets."}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -572,16 +656,20 @@ export default function Index() {
           <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat
               icon={<ShoppingBasket size={19} />}
-              label="Best basket total"
-              value={money(bestBasket.total)}
-              foot={`At ${bestBasket.market}`}
+              label="Optimized basket"
+              value={money(bestBasketTotal)}
+              foot={
+                basketAnalysis.recommendSplit
+                  ? "Split-market + transport"
+                  : `${basketAnalysis.bestSingle.market}`
+              }
               color="green"
             />
             <Stat
               icon={<ArrowDownRight size={20} />}
               label="Potential savings"
               value={money(basketSavings)}
-              foot={`vs. ${worstBasket.market}`}
+              foot={`vs. ${basketAnalysis.worstSingle.market}`}
               color="gold"
             />
             <Stat
@@ -626,9 +714,10 @@ export default function Index() {
               <div className="rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6">
                 <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                   <div>
-                    <h3 className="text-lg font-extrabold">Find your everyday essentials</h3>
+                    <h3 className="text-lg font-extrabold">Multilingual product search</h3>
                     <p className="mt-1 text-xs text-[#7d887f]">
-                      Compare sample prices from pilot Abuja markets
+                      Try English, Hausa (shinkafa, wake, albasa), Yoruba (iresi, ewa), Igbo
+                      (osikapa), or Pidgin
                     </p>
                   </div>
                   <button
@@ -648,7 +737,7 @@ export default function Index() {
                     <input
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
-                      placeholder="Search rice, oil, tomatoes..."
+                      placeholder="Search rice, shinkafa, ewa, osikapa, red oil..."
                       className="h-11 w-full rounded-xl border border-[#e7e9e1] bg-[#fcfcf9] pl-10 pr-3 text-sm outline-none focus:border-[#16835b]"
                     />
                   </div>
@@ -665,24 +754,26 @@ export default function Index() {
                 </div>
 
                 <div className="mt-4 divide-y divide-[#f0f0ea]">
-                  {filtered.slice(0, 6).map((p) => (
+                  {filteredWithMatches.slice(0, 6).map(({ product, q }) => (
                     <ProductRow
-                      key={p.id}
-                      product={p}
-                      onAdd={() => updateBasket(p.name, (basket[p.name] ?? 0) + 1)}
-                      quantity={basket[p.name] ?? 0}
+                      key={product.id}
+                      product={product}
+                      matchedLocal={q.matchedLocal}
+                      onAdd={() => updateBasket(product.name, (basket[product.name] ?? 0) + 1)}
+                      quantity={basket[product.name] ?? 0}
                     />
                   ))}
                 </div>
-                {filtered.length === 0 && (
+                {filteredWithMatches.length === 0 && (
                   <div className="py-8 text-center text-sm text-[#7d887f]">
-                    No matching essentials. Try another search.
+                    No matching essentials. Try another English or local name.
                   </div>
                 )}
 
                 <div className="mt-4 flex items-center gap-2 rounded-xl bg-[#f5f7ef] px-3 py-2.5 text-[11px] leading-4 text-[#657565]">
                   <AlertTriangle size={14} className="shrink-0 text-[#c58b2a]" />
-                  Sample prices are illustrative and have not been verified as current market rates.
+                  Sample prices are illustrative and labeled with trust status (`Verified Price`,
+                  `Community Reported`, or `Pending Verification`).
                 </div>
               </div>
 
@@ -691,9 +782,9 @@ export default function Index() {
                   <div className="flex items-start justify-between">
                     <div>
                       <div className="text-xs font-bold uppercase tracking-[1px] text-[#b6d6bd]">
-                        SMART BASKET
+                        SHOPPING OPTIMIZER
                       </div>
-                      <h3 className="mt-2 text-xl font-extrabold">Your shop, at a glance</h3>
+                      <h3 className="mt-2 text-xl font-extrabold">Your basket + transport</h3>
                     </div>
                     <div className="grid h-10 w-10 place-items-center rounded-xl bg-white/10">
                       <ShoppingBasket size={19} />
@@ -701,16 +792,20 @@ export default function Index() {
                   </div>
                   <div className="mt-5 flex items-end justify-between">
                     <div>
-                      <p className="text-xs text-[#c5d9c8]">Best market total</p>
+                      <p className="text-xs text-[#c5d9c8]">
+                        {basketAnalysis.recommendSplit
+                          ? "Split-market total"
+                          : basketAnalysis.bestSingle.market}
+                      </p>
                       <p className="mt-1 text-3xl font-extrabold tracking-tight">
-                        {money(bestBasket.total)}
+                        {money(bestBasketTotal)}
                       </p>
                     </div>
                     <button
                       onClick={() => setTab("My basket")}
                       className="rounded-lg bg-white px-3 py-2 text-xs font-bold text-[#164e3a]"
                     >
-                      View basket
+                      Optimize
                     </button>
                   </div>
                   <div className="mt-4 h-px bg-white/20" />
@@ -721,10 +816,10 @@ export default function Index() {
                   <div className="mt-3 h-1.5 rounded-full bg-white/20">
                     <div
                       className={`h-full rounded-full ${
-                        bestBasket.total > budget ? "bg-[#e9a044]" : "bg-[#9ed39e]"
+                        bestBasketTotal > budget ? "bg-[#e9a044]" : "bg-[#9ed39e]"
                       }`}
                       style={{
-                        width: `${Math.min(100, (bestBasket.total / Math.max(1, budget)) * 100)}%`,
+                        width: `${Math.min(100, (bestBasketTotal / Math.max(1, budget)) * 100)}%`,
                       }}
                     />
                   </div>
@@ -794,9 +889,9 @@ export default function Index() {
             <section className="mt-6 rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-lg font-extrabold">Compare market prices</h3>
+                  <h3 className="text-lg font-extrabold">Hyperlocal price comparison</h3>
                   <p className="mt-1 text-sm text-[#7d887f]">
-                    Cheapest option highlighted · potential savings calculated per unit
+                    Cheapest price highlighted, with verification status & Price Intelligence rating
                   </p>
                 </div>
                 <div className="relative w-full sm:w-64">
@@ -807,28 +902,26 @@ export default function Index() {
                   <input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Search products"
+                    placeholder="English or local name..."
                     className="h-10 w-full rounded-xl border border-[#e7e9e1] pl-9 pr-3 text-sm outline-none focus:border-[#16835b]"
                   />
                 </div>
               </div>
               <div className="mt-5 overflow-x-auto">
-                <table className="w-full min-w-[760px] text-left">
+                <table className="w-full min-w-[840px] text-left">
                   <thead>
                     <tr className="border-b border-[#e9ebe4] text-[11px] uppercase tracking-wider text-[#869087]">
                       <th className="pb-3 pl-2">Product / unit</th>
                       <th className="pb-3">Wuse Market</th>
                       <th className="pb-3">Garki Model</th>
                       <th className="pb-3">Nyanya Market</th>
-                      <th className="pb-3">Best price</th>
+                      <th className="pb-3">Intelligence</th>
                       <th className="pb-3">Save</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filtered.map((p) => {
-                      const best = cheapestPrice(p);
-                      const high = highestPrice(p);
-                      const diff = high.price - best.price;
+                    {filteredWithMatches.map(({ product: p }) => {
+                      const intel = getPriceIntelligence(p);
                       return (
                         <tr key={p.id} className="border-b border-[#f1f1ec]">
                           <td className="py-4 pl-2">
@@ -837,31 +930,28 @@ export default function Index() {
                             <div className="ml-8 text-[11px] text-[#879189]">per {p.unit}</div>
                           </td>
                           {p.prices.map((price) => {
-                            const isBest = price.market === best.market;
+                            const isBest = price.market === intel.best.market;
                             return (
                               <td key={price.market} className="py-4 text-sm font-bold">
                                 <span className={isBest ? "text-[#147b55]" : ""}>
                                   {money(price.price)}
                                 </span>
-                                <div
-                                  className={`mt-1 text-[10px] ${
-                                    price.change <= 0 ? "text-[#16835b]" : "text-[#c47b42]"
-                                  }`}
-                                >
-                                  {price.change > 0 ? "+" : ""}
-                                  {price.change}%
+                                <div className="mt-0.5 text-[10px] font-normal text-[#879189]">
+                                  {price.status}
                                 </div>
                               </td>
                             );
                           })}
                           <td className="py-4">
-                            <span className="rounded-lg bg-[#eaf5e9] px-2.5 py-1.5 text-xs font-extrabold text-[#147b55]">
-                              {money(best.price)}
+                            <span className="rounded-lg bg-[#eaf5e9] px-2.5 py-1 text-[10px] font-extrabold text-[#147b55]">
+                              {intel.rating}
                             </span>
-                            <div className="mt-1 text-[10px] text-[#829083]">{best.market}</div>
+                            <div className="mt-1 text-[10px] text-[#829083]">
+                              {Math.abs(intel.diffPct)}% {intel.diffPct <= 0 ? "below" : "above"} avg
+                            </div>
                           </td>
                           <td className="py-4 text-xs font-extrabold text-[#94671d]">
-                            {money(diff)}
+                            {money(intel.savings)}
                           </td>
                         </tr>
                       );
@@ -881,6 +971,8 @@ export default function Index() {
             <ConsumerBasket
               basket={basket}
               products={products}
+              markets={markets}
+              userLocation={userLocation}
               budget={budget}
               setBudget={updateBudget}
               updateBasket={updateBasket}
@@ -893,10 +985,10 @@ export default function Index() {
             <section className="mt-6 rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-lg font-extrabold">Your price alerts</h3>
+                  <h3 className="text-lg font-extrabold">Smart price alerts</h3>
                   <p className="mt-1 text-sm text-[#7d887f]">
-                    In-app reminders checked against displayed sample prices. No push/email alerts
-                    are connected.
+                    In-app reminders checked against sample prices. Push, email, and WhatsApp
+                    channels are planned.
                   </p>
                 </div>
                 <button
@@ -922,7 +1014,7 @@ export default function Index() {
                         {p?.icon ?? "🔔"}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-extrabold">{a.name}</span>
                           <span
                             className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold ${
@@ -935,8 +1027,8 @@ export default function Index() {
                           </span>
                         </div>
                         <div className="mt-1 text-xs text-[#829083]">
-                          Target ≤ {money(a.target)}
-                          {best && ` · Current best: ${money(best.price)} (${best.market})`}
+                          Target ≤ {money(a.target)} · {a.location} · {a.channel}
+                          {best && ` · Best: ${money(best.price)}`}
                         </div>
                       </div>
                       <button
@@ -1026,7 +1118,11 @@ export default function Index() {
                 String(342 + submissions.filter((s) => s.status === "Approved").length),
                 <ShieldCheck key="sh" size={17} />,
               ],
-              ["Pilot markets", String(markets.filter((m) => m.status === "Pilot").length), <MapPin key="m" size={17} />],
+              [
+                "Pilot markets",
+                String(markets.filter((m) => m.status === "Pilot").length),
+                <MapPin key="m" size={17} />,
+              ],
               ["Products monitored", String(products.length), <Package key="p" size={17} />],
               ["Est. household savings", "₦2.8m", <CircleDollarSign key="c" size={17} />],
             ].map(([label, value, icon]) => (
@@ -1078,13 +1174,13 @@ export default function Index() {
               [
                 "For households",
                 "Free",
-                "Compare everyday essentials, plan smart baskets, and track in-app price alerts. Optional premium tier planned.",
+                "Compare everyday essentials, optimize baskets, and track in-app price alerts. Optional premium tier planned.",
                 "Free core access",
               ],
               [
                 "For vendors",
                 "Vendor subscriptions",
-                "Business profiles, product uploads, price updates, and local market demand insights.",
+                "Business profiles, product uploads, price updates, and local market insights. Separate from organic price rankings.",
                 "Paid plans planned",
               ],
               [
@@ -1118,7 +1214,8 @@ export default function Index() {
             ))}
           </div>
           <p className="mt-3 text-center text-[10px] text-[#858d85]">
-            Payments, subscriptions, and automated report delivery are not connected in this MVP.
+            Payments, subscriptions, OpenAI API, and external notifications are not connected in
+            this MVP demo.
           </p>
         </section>
       </main>
@@ -1137,6 +1234,35 @@ export default function Index() {
           </div>
         </div>
       </footer>
+
+      {/* Mobile Bottom Navigation */}
+      <nav className="fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 border-t border-[#e5e6dc] bg-[#fffefa]/95 py-2 backdrop-blur sm:hidden">
+        {[
+          { label: "Home", icon: <Home size={18} />, target: "Overview" },
+          { label: "Explore", icon: <Compass size={18} />, target: "Insights" },
+          { label: "Compare", icon: <Scale size={18} />, target: "Compare prices" },
+          { label: "Basket", icon: <ShoppingBasket size={18} />, target: "My basket" },
+          { label: "Alerts", icon: <Bell size={18} />, target: "Price alerts" },
+        ].map((item) => (
+          <button
+            key={item.label}
+            onClick={() => jumpToConsumerTab(item.target)}
+            className={`flex flex-col items-center gap-0.5 text-[10px] font-bold ${
+              role === "consumer" && tab === item.target ? "text-[#147b55]" : "text-[#7a867d]"
+            }`}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </nav>
+
+      {/* Floating AI Shopping Assistant */}
+      <AiShoppingAssistant
+        products={products}
+        userLocation={userLocation}
+        onAddToBasket={(name) => updateBasket(name, (basket[name] ?? 0) + 1)}
+      />
 
       {showForm && (
         <SubmissionModal
@@ -1224,27 +1350,35 @@ function Stat({
 
 function ProductRow({
   product,
+  matchedLocal,
   onAdd,
   quantity,
 }: {
   product: Product;
+  matchedLocal?: string;
   onAdd: () => void;
   quantity: number;
 }) {
-  const best = cheapestPrice(product);
+  const intel = getPriceIntelligence(product);
   return (
     <div className="flex items-center gap-3 py-3">
       <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#f4f5ed] text-xl">
         {product.icon}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-extrabold">{product.name}</div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="truncate text-sm font-extrabold">{product.name}</span>
+          <span className="rounded-full bg-[#eaf5e9] px-2 py-0.5 text-[9px] font-extrabold text-[#147b55]">
+            {intel.rating}
+          </span>
+        </div>
         <div className="mt-0.5 text-[10px] text-[#849087]">
-          {product.unit} · lowest at {best.market}
+          {product.unit} · {intel.best.market} · {intel.best.status}
+          {matchedLocal && <span className="ml-1 font-bold text-[#147b55]">({matchedLocal})</span>}
         </div>
       </div>
       <div className="text-right">
-        <div className="text-sm font-extrabold text-[#147b55]">{money(best.price)}</div>
+        <div className="text-sm font-extrabold text-[#147b55]">{money(intel.best.price)}</div>
         <div className="text-[10px] text-[#879189]">best sample</div>
       </div>
       <button
