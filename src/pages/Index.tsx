@@ -1,105 +1,1258 @@
 import { useMemo, useState } from "react";
-import { Bell, Search, ShoppingBasket, MapPin, TrendingUp, ArrowDownRight, Leaf, ChevronDown, Plus, Check, Menu, X, Store, ShieldCheck, BarChart3, Users, Package, Camera, CircleHelp, ArrowRight, CircleDollarSign, Sparkles, Trash2, CheckCircle2, AlertTriangle } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowDownRight,
+  ArrowRight,
+  Bell,
+  Check,
+  CircleDollarSign,
+  CircleHelp,
+  MapPin,
+  Menu,
+  Package,
+  Plus,
+  Search,
+  ShieldCheck,
+  ShoppingBasket,
+  Sparkles,
+  Store,
+  TrendingUp,
+  Users,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
+import { ConsumerBasket } from "@/components/ConsumerBasket";
+import { MarketInsights } from "@/components/MarketInsights";
+import {
+  AlertModal,
+  SubmissionModal,
+  VendorListingModal,
+} from "@/components/PriceLensModals";
+import {
+  AdminMarketsPanel,
+  AdminSubmissionsPanel,
+  AdminUsersPanel,
+  VendorListingsPanel,
+  VendorProfilePanel,
+} from "@/components/VendorAndAdmin";
+import {
+  calculateBasketByMarket,
+  cheapestPrice,
+  highestPrice,
+  INITIAL_CATEGORIES,
+  INITIAL_MARKETS,
+  INITIAL_PRODUCTS,
+  loadSaved,
+  money,
+  saveLocal,
+  type MarketDirectoryItem,
+  type PriceAlert,
+  type PriceSubmission,
+  type Product,
+  type Role,
+  type SubmissionStatus,
+  type VendorListing,
+  type VendorProfile,
+} from "@/data/priceLensData";
 
-type Role = "consumer" | "vendor" | "admin";
-type Product = { name: string; unit: string; category: string; icon: string; prices: { market: string; price: number; change: number }[] };
-const products: Product[] = [
-  { name: "Local rice", unit: "50kg bag", category: "Grains", icon: "🌾", prices: [{ market: "Wuse Market", price: 78500, change: -3.2 }, { market: "Garki Model Market", price: 82000, change: 1.4 }, { market: "Nyanya Market", price: 76000, change: -2.1 }] },
-  { name: "Palm oil", unit: "5 litres", category: "Oils", icon: "🫙", prices: [{ market: "Wuse Market", price: 14200, change: 2.8 }, { market: "Garki Model Market", price: 13800, change: -1.3 }, { market: "Nyanya Market", price: 15000, change: 0.6 }] },
-  { name: "White beans", unit: "paint bucket", category: "Grains", icon: "🫘", prices: [{ market: "Wuse Market", price: 8900, change: -0.8 }, { market: "Garki Model Market", price: 9400, change: 2.1 }, { market: "Nyanya Market", price: 8200, change: -4.4 }] },
-  { name: "Garri (white)", unit: "paint bucket", category: "Grains", icon: "🌽", prices: [{ market: "Wuse Market", price: 3400, change: 3.4 }, { market: "Garki Model Market", price: 3150, change: -0.5 }, { market: "Nyanya Market", price: 3600, change: 1.2 }] },
-  { name: "Tomatoes", unit: "medium basket", category: "Produce", icon: "🍅", prices: [{ market: "Wuse Market", price: 12500, change: 5.2 }, { market: "Garki Model Market", price: 11800, change: 2.6 }, { market: "Nyanya Market", price: 10900, change: -1.8 }] },
-  { name: "Groundnut oil", unit: "5 litres", category: "Oils", icon: "🥜", prices: [{ market: "Wuse Market", price: 16800, change: 1.1 }, { market: "Garki Model Market", price: 15900, change: -2.2 }, { market: "Nyanya Market", price: 17200, change: 1.9 }] },
-  { name: "Onions", unit: "medium basket", category: "Produce", icon: "🧅", prices: [{ market: "Wuse Market", price: 9800, change: -1.5 }, { market: "Garki Model Market", price: 10300, change: 0.9 }, { market: "Nyanya Market", price: 9200, change: -3.1 }] },
-  { name: "Eggs", unit: "crate of 30", category: "Protein", icon: "🥚", prices: [{ market: "Wuse Market", price: 6200, change: 1.8 }, { market: "Garki Model Market", price: 6000, change: -0.4 }, { market: "Nyanya Market", price: 6400, change: 2.2 }] },
-];
-const money = (n: number) => `₦${n.toLocaleString("en-NG")}`;
-const saved = <T,>(key: string, initial: T): T => { try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) as T : initial; } catch { return initial; } };
+const TODAY = new Date().toISOString().slice(0, 10);
 
 export default function Index() {
-  const role: Role = "consumer";
+  const [role, setRole] = useState<Role>(() => loadSaved<Role>("pl-role", "consumer"));
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All items");
   const [tab, setTab] = useState("Overview");
-  const [basket, setBasket] = useState<Record<string, number>>(() => saved("pl-basket", { "Local rice": 1, "Tomatoes": 1, "White beans": 2 }));
-  const [alerts, setAlerts] = useState<{ name: string; target: number }[]>(() => saved("pl-alerts", [{ name: "Local rice", target: 74000 }]));
-  const [submissions, setSubmissions] = useState<{ name: string; market: string; price: number; status: string }[]>(() => saved("pl-submissions", [{ name: "White beans", market: "Nyanya Market", price: 8200, status: "Pending review" }]));
-  const [budget, setBudget] = useState(35000);
   const [mobileMenu, setMobileMenu] = useState(false);
+
+  const [products] = useState<Product[]>(INITIAL_PRODUCTS);
+  const [categories, setCategories] = useState<string[]>(() =>
+    loadSaved("pl-categories", INITIAL_CATEGORIES),
+  );
+  const [markets, setMarkets] = useState<MarketDirectoryItem[]>(() =>
+    loadSaved("pl-markets", INITIAL_MARKETS),
+  );
+  const [basket, setBasket] = useState<Record<string, number>>(() =>
+    loadSaved("pl-basket", { "Local rice": 1, Tomatoes: 1, "White beans": 2 }),
+  );
+  const [budget, setBudget] = useState<number>(() => loadSaved("pl-budget", 110000));
+  const [alerts, setAlerts] = useState<PriceAlert[]>(() =>
+    loadSaved("pl-alerts", [
+      { id: "a1", name: "Local rice", target: 76500, createdAt: TODAY },
+      { id: "a2", name: "Palm oil", target: 13000, createdAt: TODAY },
+    ]),
+  );
+  const [submissions, setSubmissions] = useState<PriceSubmission[]>(() =>
+    loadSaved("pl-submissions", [
+      {
+        id: "s1",
+        name: "White beans",
+        market: "Nyanya Market",
+        price: 8200,
+        unit: "paint bucket",
+        date: TODAY,
+        status: "Pending review",
+        submittedAt: TODAY,
+      },
+    ]),
+  );
+  const [vendorProfile, setVendorProfile] = useState<VendorProfile>(() =>
+    loadSaved("pl-vendor-profile", {
+      businessName: "Kasuwa Essentials",
+      market: "Wuse Market",
+      specialty: "Grains & cooking oils",
+      phone: "",
+      description: "Quality staple food items measured accurately.",
+    }),
+  );
+  const [vendors, setVendors] = useState<VendorListing[]>(() =>
+    loadSaved("pl-vendors", []),
+  );
+
+  // Modal state
   const [showForm, setShowForm] = useState(false);
   const [alertForm, setAlertForm] = useState(false);
   const [vendorForm, setVendorForm] = useState(false);
+
+  // Submission form state
   const [formName, setFormName] = useState("");
   const [formPrice, setFormPrice] = useState("");
   const [formMarket, setFormMarket] = useState("Wuse Market");
+  const [formUnit, setFormUnit] = useState("");
+  const [formDate, setFormDate] = useState(TODAY);
+  const [photoName, setPhotoName] = useState("");
+
+  // Alert form state
   const [alertName, setAlertName] = useState(products[0].name);
   const [alertTarget, setAlertTarget] = useState("");
-  const [vendorName, setVendorName] = useState("");
+
+  // Vendor listing form state
+  const [vendorName, setVendorName] = useState(vendorProfile.businessName);
   const [vendorProduct, setVendorProduct] = useState("");
+  const [vendorMarket, setVendorMarket] = useState(vendorProfile.market);
+  const [vendorUnit, setVendorUnit] = useState("50kg bag");
   const [vendorPrice, setVendorPrice] = useState("");
-  const [vendors, setVendors] = useState<{ name: string; product: string; price: number }[]>(() => saved("pl-vendors", []));
-  const persist = (key: string, value: unknown) => localStorage.setItem(key, JSON.stringify(value));
-  const filtered = useMemo(() => products.filter(p => (category === "All items" || p.category === category) && p.name.toLowerCase().includes(query.toLowerCase())), [category, query]);
-  const basketTotal = Object.entries(basket).reduce((sum, [name, qty]) => sum + (products.find(p => p.name === name)?.prices[0].price ?? 0) * qty, 0);
-  const cheapest = (product: Product) => product.prices.reduce((a, b) => a.price < b.price ? a : b);
-  const updateBasket = (name: string, qty: number) => { const next = { ...basket }; if (qty <= 0) delete next[name]; else next[name] = qty; setBasket(next); persist("pl-basket", next); };
-  const addAlert = () => { const price = Number(alertTarget); if (!price || price < 1) return toast.error("Enter a valid target price"); const next = [...alerts, { name: alertName, target: price }]; setAlerts(next); persist("pl-alerts", next); setAlertForm(false); setAlertTarget(""); toast.success("Price alert saved"); };
-  const addSubmission = () => { const price = Number(formPrice); if (!formName.trim() || !price || price < 1 || !formMarket) return toast.error("Add a product, market and valid price"); const next = [{ name: formName.trim(), market: formMarket, price, status: "Pending review" }, ...submissions]; setSubmissions(next); persist("pl-submissions", next); setShowForm(false); setFormName(""); setFormPrice(""); toast.success("Price submitted for admin review"); };
-  const addVendorListing = () => { const price = Number(vendorPrice); if (!vendorName.trim() || !vendorProduct.trim() || !price) return toast.error("Complete each field with a valid price"); const next = [...vendors, { name: vendorName.trim(), product: vendorProduct.trim(), price }]; setVendors(next); persist("pl-vendors", next); setVendorName(""); setVendorProduct(""); setVendorPrice(""); setVendorForm(false); toast.success("Listing saved to this demo"); };
-  const review = (index: number, status: string) => { const next = submissions.map((s, i) => i === index ? { ...s, status } : s); setSubmissions(next); persist("pl-submissions", next); toast.success(`Submission ${status.toLowerCase()}`); };
 
-  const nav = role === "consumer" ? ["Overview", "Compare prices", "My basket", "Price alerts", "Insights"] : role === "vendor" ? ["Overview", "My listings", "Market insights", "Business profile"] : ["Overview", "Submissions", "Users & vendors", "Market data", "Reports"];
-  return <div className="min-h-screen bg-[#f8f7f1] text-[#23342b]">
-    <header className="sticky top-0 z-40 border-b border-[#e8e6dc] bg-[#fffefa]/95 backdrop-blur">
-      <div className="mx-auto flex h-[72px] max-w-[1440px] items-center justify-between px-4 sm:px-8">
-        <a href="#home" className="flex items-center gap-2.5"><div className="grid h-10 w-10 place-items-center rounded-2xl bg-[#147b55] text-white"><Search size={22} strokeWidth={2.6}/></div><span className="text-[22px] font-extrabold tracking-[-1px]">Price<span className="text-[#16835b]">Lens</span></span></a>
-        <nav className="hidden items-center gap-7 lg:flex"><a className="text-sm font-semibold text-[#516056] hover:text-[#147b55]" href="#dashboard">Explore prices</a><a className="text-sm font-semibold text-[#516056] hover:text-[#147b55]" href="#insights">Market insights</a><a className="text-sm font-semibold text-[#516056] hover:text-[#147b55]" href="#impact">Our impact</a><a className="text-sm font-semibold text-[#516056] hover:text-[#147b55]" href="#plans">For business</a></nav>
-        <div className="flex items-center gap-2"><a href="/login" className="hidden rounded-xl px-3 py-2 text-sm font-bold text-[#42604b] hover:bg-[#f1f5ee] sm:block">Log in</a><a href="/signup" className="hidden rounded-xl bg-[#147b55] px-3.5 py-2.5 text-sm font-bold text-white hover:bg-[#0f6848] sm:block">Create account</a><button onClick={() => setMobileMenu(!mobileMenu)} className="rounded-xl p-2 lg:hidden" aria-label="Toggle navigation">{mobileMenu ? <X/> : <Menu/>}</button><button onClick={() => setAlertForm(true)} className="relative rounded-xl border border-[#e8e6dc] bg-white p-2.5 text-[#147b55]" aria-label="Alerts"><Bell size={19}/>{alerts.length > 0 && <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#e6a43b] px-1 text-[9px] font-bold text-white">{alerts.length}</span>}</button><div className="hidden h-9 w-9 place-items-center rounded-full bg-[#d9eddf] text-sm font-bold text-[#147b55] sm:grid">AD</div></div>
-      </div>{mobileMenu && <div className="border-t bg-white px-4 py-3 lg:hidden">{nav.map(item => <button key={item} onClick={() => { setTab(item); setMobileMenu(false); document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" }); }} className="block w-full border-b border-[#f0efe9] py-3 text-left text-sm font-semibold">{item}</button>)}<div className="mt-3 grid grid-cols-2 gap-2 border-t border-[#f0efe9] pt-3"><a href="/login" onClick={() => setMobileMenu(false)} className="rounded-xl border border-[#dce6da] px-3 py-3 text-center text-sm font-bold text-[#42604b]">Log in</a><a href="/signup" onClick={() => setMobileMenu(false)} className="rounded-xl bg-[#147b55] px-3 py-3 text-center text-sm font-bold text-white">Create account</a></div></div>}
-    </header>
-    <main id="home" className="mx-auto max-w-[1440px] px-4 pb-16 sm:px-8">
-      <div className="mt-5 flex items-center gap-2 rounded-xl border border-[#ead9b5] bg-[#fff7e6] px-4 py-2.5 text-xs font-semibold text-[#785819]"><Sparkles size={15}/><span>DEMO MODE · Prices are illustrative sample data, not live market quotes. Saved changes stay in this browser only.</span></div>
-      <section className="relative mt-5 overflow-hidden rounded-[28px] bg-[#eaf2e8] px-6 py-9 sm:px-10 lg:px-14 lg:py-12"><div className="relative z-10 max-w-[650px]"><div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#cbdcc8] bg-white/70 px-3 py-1.5 text-xs font-bold text-[#147b55]"><span className="h-2 w-2 rounded-full bg-[#e7a63c]"/> MADE FOR EVERYDAY NIGERIANS</div><h1 className="max-w-[600px] text-[34px] font-extrabold leading-[1.1] tracking-[-1.6px] text-[#1d392b] sm:text-[50px]">Shop smarter.<br/><span className="text-[#16835b]">Stretch every naira.</span></h1><p className="mt-4 max-w-[465px] text-sm leading-6 text-[#52675a] sm:text-base">See what everyday essentials cost across Abuja markets, build a budget-friendly basket, and make your next shop count.</p><p className="mt-2 text-xs font-semibold text-[#62776a]">See Prices. Predict Changes. Make Better Decisions.</p><div className="mt-6 flex flex-wrap gap-3"><button onClick={() => document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" })} className="flex items-center gap-2 rounded-xl bg-[#147b55] px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-[#0f6848]">Explore prices <ArrowRight size={16}/></button><button onClick={() => setShowForm(true)} className="rounded-xl border border-[#b6cbb8] bg-white/75 px-5 py-3 text-sm font-bold text-[#28513b] hover:bg-white">Share a price</button></div></div><div className="pointer-events-none absolute -right-8 bottom-[-80px] hidden h-[360px] w-[430px] items-center justify-center lg:flex"><div className="absolute h-[280px] w-[280px] rounded-full bg-[#d4e5cf]"/><div className="relative flex h-[225px] w-[300px] rotate-[-3deg] flex-col justify-between rounded-[35px] border-[10px] border-[#fffaf0] bg-[#d99a48] p-6 shadow-xl"><div className="flex justify-between"><span className="text-4xl">🥬</span><span className="text-4xl">🍅</span><span className="text-4xl">🧅</span></div><div className="flex items-center justify-between rounded-2xl bg-[#fffaf0] px-4 py-3"><span className="text-sm font-extrabold text-[#36563d]">Market basket</span><span className="rounded-full bg-[#e9f2e6] px-3 py-1 text-xs font-bold text-[#147b55]">₦25,400</span></div></div><div className="absolute right-4 top-4 rounded-2xl bg-white p-4 shadow-lg"><div className="flex items-center gap-2 text-xs font-bold text-[#6d7a70]"><MapPin size={13} className="text-[#147b55]"/> NYANYA MARKET</div><div className="mt-1 text-lg font-extrabold text-[#147b55]">Save ₦2,300</div></div><div className="absolute bottom-8 left-0 rounded-full bg-[#fffaf0] px-4 py-3 text-2xl shadow-lg">🌾</div></div><div className="absolute -right-16 -top-24 h-64 w-64 rounded-full border-[32px] border-white/25"/></section>
+  const switchRole = (nextRole: Role) => {
+    setRole(nextRole);
+    saveLocal("pl-role", nextRole);
+    setTab("Overview");
+    toast.info(`Switched to ${nextRole} demo preview`);
+  };
 
-      <section id="dashboard" className="scroll-mt-24 pt-9"><div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[1.5px] text-[#16835b]"><MapPin size={14}/> Abuja, Nigeria <ChevronDown size={14}/></div><h2 className="mt-1 text-2xl font-extrabold tracking-[-.8px] sm:text-[30px]">{role === "consumer" ? "Good morning, Ada 👋" : role === "vendor" ? "Your business at a glance" : "Market operations"}</h2><p className="mt-1 text-sm text-[#748078]">A little more clarity for your everyday decisions.</p></div><div className="flex gap-2">{role === "consumer" && <button onClick={() => setAlertForm(true)} className="flex items-center gap-2 rounded-xl border border-[#e1e5dc] bg-white px-4 py-2.5 text-sm font-bold text-[#355342]"><Bell size={15}/> Set an alert</button>}<button onClick={() => setShowForm(true)} className="flex items-center gap-2 rounded-xl bg-[#147b55] px-4 py-2.5 text-sm font-bold text-white"><Plus size={16}/> Submit price</button></div></div>
-      <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4"><Stat icon={<ShoppingBasket size={19}/>} label="Your basket estimate" value={money(basketTotal)} foot="Across selected essentials" color="green"/><Stat icon={<ArrowDownRight size={20}/>} label="Possible savings" value="₦4,850" foot="If you shop around" color="gold"/><Stat icon={<Store size={19}/>} label="Markets compared" value="3" foot="Wuse · Garki · Nyanya" color="peach"/><Stat icon={<TrendingUp size={19}/>} label="Prices tracked" value="8 items" foot="Sample snapshot · 12 Jun" color="blue"/></div>
-      <div className="mt-7 flex gap-1 overflow-x-auto border-b border-[#e5e6dc]">{nav.map(item => <button key={item} onClick={() => setTab(item)} className={`whitespace-nowrap border-b-2 px-4 py-3 text-sm font-bold transition ${tab === item ? "border-[#16835b] text-[#16835b]" : "border-transparent text-[#849087] hover:text-[#35463a]"}`}>{item}</button>)}</div>
+  const nav =
+    role === "consumer"
+      ? ["Overview", "Compare prices", "My basket", "Price alerts", "Insights"]
+      : role === "vendor"
+        ? ["Overview", "My listings", "Business profile", "Market insights"]
+        : ["Overview", "Submissions", "Users & vendors", "Market data", "Reports"];
 
-      {tab === "Overview" && <div className="mt-6 grid gap-5 xl:grid-cols-[1.55fr_1fr]"><div className="rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6"><div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h3 className="text-lg font-extrabold">Find your everyday essentials</h3><p className="mt-1 text-xs text-[#7d887f]">Compare sample prices from participating Abuja markets</p></div><button onClick={() => setTab("Compare prices")} className="flex items-center gap-1 text-xs font-bold text-[#16835b]">Full comparison <ArrowRight size={14}/></button></div><div className="mt-4 flex flex-col gap-3 sm:flex-row"><div className="relative flex-1"><Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#87928a]"/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search rice, oil, tomatoes..." className="h-11 w-full rounded-xl border border-[#e7e9e1] bg-[#fcfcf9] pl-10 pr-3 text-sm outline-none focus:border-[#16835b]"/></div><select value={category} onChange={e => setCategory(e.target.value)} className="h-11 rounded-xl border border-[#e7e9e1] bg-[#fcfcf9] px-3 text-sm font-semibold outline-none"><option>All items</option><option>Grains</option><option>Oils</option><option>Produce</option><option>Protein</option></select></div><div className="mt-4 divide-y divide-[#f0f0ea]">{filtered.slice(0, 5).map(p => <ProductRow key={p.name} product={p} onAdd={() => updateBasket(p.name, (basket[p.name] ?? 0) + 1)} quantity={basket[p.name] ?? 0}/>)}</div>{filtered.length === 0 && <div className="py-8 text-center text-sm text-[#7d887f]">No matching essentials. Try another search.</div>}<div className="mt-4 flex items-center gap-2 rounded-xl bg-[#f5f7ef] px-3 py-2.5 text-[11px] leading-4 text-[#657565]"><AlertTriangle size={14} className="shrink-0 text-[#c58b2a]"/> Sample prices are illustrative and have not been verified as current market rates.</div></div>
-        <div className="space-y-5"><div className="rounded-[22px] bg-[#164e3a] p-5 text-white sm:p-6"><div className="flex items-start justify-between"><div><div className="text-xs font-bold uppercase tracking-[1px] text-[#b6d6bd]">SMART BASKET</div><h3 className="mt-2 text-xl font-extrabold">Your shop, at a glance</h3></div><div className="grid h-10 w-10 place-items-center rounded-xl bg-white/10"><ShoppingBasket size={19}/></div></div><div className="mt-5 flex items-end justify-between"><div><p className="text-xs text-[#c5d9c8]">Estimated total</p><p className="mt-1 text-3xl font-extrabold tracking-tight">{money(basketTotal)}</p></div><button onClick={() => setTab("My basket")} className="rounded-lg bg-white px-3 py-2 text-xs font-bold text-[#164e3a]">View basket</button></div><div className="mt-4 h-px bg-white/20"/><div className="mt-3 flex justify-between text-xs text-[#d6e4d6]"><span>{Object.keys(basket).length} essentials in basket</span><span>Budget {money(budget)}</span></div><div className="mt-3 h-1.5 rounded-full bg-white/20"><div className={`h-full rounded-full ${basketTotal > budget ? "bg-[#e9a044]" : "bg-[#9ed39e]"}`} style={{ width: `${Math.min(100, basketTotal / budget * 100)}%` }}/></div></div>
-        <div className="rounded-[22px] border border-[#ebe9df] bg-white p-5"><div className="flex items-center justify-between"><div><h3 className="font-extrabold">Market pulse</h3><p className="mt-1 text-xs text-[#7d887f]">Sample movement this month</p></div><span className="rounded-lg bg-[#fff5df] px-2 py-1 text-[10px] font-extrabold text-[#94671d]">ESTIMATE</span></div><div className="mt-4 flex h-[100px] items-end gap-2 border-b border-[#e9eee5] px-1">{[42, 54, 48, 70, 59, 80, 69, 91, 74, 84, 68, 77].map((h, i) => <div key={i} className={`flex-1 rounded-t-md ${i === 7 ? "bg-[#e9b655]" : "bg-[#b9d8bf]"}`} style={{ height: `${h}%` }}/>)}</div><div className="mt-2 flex justify-between text-[10px] font-semibold text-[#879189]"><span>May 12</span><span>May 26</span><span>Jun 12</span></div><p className="mt-3 text-xs text-[#657565]">Staple prices in this sample are <b className="text-[#147b55]">2.4% lower</b> than last month.</p></div></div></div>}
+  const filtered = useMemo(
+    () =>
+      products.filter(
+        (p) =>
+          (category === "All items" || p.category === category) &&
+          p.name.toLowerCase().includes(query.toLowerCase()),
+      ),
+    [category, products, query],
+  );
 
-      {tab === "Compare prices" && <section className="mt-6 rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-extrabold">Compare market prices</h3><p className="mt-1 text-sm text-[#7d887f]">Cheapest option highlighted · prices shown per listed unit</p></div><div className="relative w-full sm:w-64"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#87928a]"/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search products" className="h-10 w-full rounded-xl border border-[#e7e9e1] pl-9 pr-3 text-sm outline-none focus:border-[#16835b]"/></div></div><div className="mt-5 overflow-x-auto"><table className="w-full min-w-[680px] text-left"><thead><tr className="border-b border-[#e9ebe4] text-[11px] uppercase tracking-wider text-[#869087]"><th className="pb-3 pl-2">Product / unit</th><th className="pb-3">Wuse market</th><th className="pb-3">Garki model</th><th className="pb-3">Nyanya market</th><th className="pb-3">Best price</th></tr></thead><tbody>{filtered.map(p => { const best = cheapest(p); return <tr key={p.name} className="border-b border-[#f1f1ec]"><td className="py-4 pl-2"><span className="mr-2 text-lg">{p.icon}</span><span className="text-sm font-extrabold">{p.name}</span><div className="ml-8 text-[11px] text-[#879189]">per {p.unit}</div></td>{p.prices.map(price => <td key={price.market} className="py-4 text-sm font-bold">{money(price.price)}<div className={`mt-1 text-[10px] ${price.change <= 0 ? "text-[#16835b]" : "text-[#c47b42]"}`}>{price.change > 0 ? "+" : ""}{price.change}%</div></td>)}<td className="py-4"><span className="rounded-lg bg-[#eaf5e9] px-2.5 py-1.5 text-xs font-extrabold text-[#147b55]">{money(best.price)}</span><div className="mt-1 text-[10px] text-[#829083]">{best.market}</div></td></tr>; })}</tbody></table></div><div className="mt-4 rounded-xl bg-[#f5f7ef] p-3 text-xs leading-5 text-[#667364]">Potential savings are calculated as the difference between the highest and lowest displayed sample price for each unit. Price data is demonstration-only and not live.</div></section>}
+  const basketTotals = useMemo(
+    () => calculateBasketByMarket(basket, products),
+    [basket, products],
+  );
+  const bestBasket = basketTotals[0] ?? { market: "Nyanya Market", total: 0 };
+  const worstBasket = basketTotals[basketTotals.length - 1] ?? bestBasket;
+  const basketSavings = Math.max(0, worstBasket.total - bestBasket.total);
 
-      {tab === "My basket" && <div className="mt-6 grid gap-5 lg:grid-cols-[1.35fr_.8fr]"><section className="rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6"><h3 className="text-lg font-extrabold">Your shopping basket</h3><p className="mt-1 text-sm text-[#7d887f]">Adjust quantities and see your estimated total.</p><div className="mt-4 divide-y divide-[#efefe9]">{Object.entries(basket).map(([name, qty]) => { const p = products.find(x => x.name === name); if (!p) return null; return <div key={name} className="flex items-center gap-3 py-4"><span className="grid h-11 w-11 place-items-center rounded-xl bg-[#f4f5ed] text-xl">{p.icon}</span><div className="min-w-0 flex-1"><div className="text-sm font-extrabold">{name}</div><div className="text-xs text-[#839087]">{p.unit} · from {money(cheapest(p).price)}</div></div><div className="flex items-center rounded-lg border border-[#e7e9e1]"><button className="px-3 py-2 font-bold" onClick={() => updateBasket(name, qty - 1)}>−</button><span className="min-w-5 text-center text-xs font-bold">{qty}</span><button className="px-3 py-2 font-bold" onClick={() => updateBasket(name, qty + 1)}>+</button></div><div className="w-20 text-right text-sm font-extrabold">{money((p.prices[0].price) * qty)}</div><button onClick={() => updateBasket(name, 0)} className="p-1 text-[#9a9f99] hover:text-red-500" aria-label={`Remove ${name}`}><Trash2 size={15}/></button></div>; })}{Object.keys(basket).length === 0 && <p className="py-8 text-center text-sm text-[#839087]">Your basket is empty. Add items from the comparison list.</p>}</div><button onClick={() => setTab("Compare prices")} className="mt-3 rounded-lg px-1 py-2 text-sm font-bold text-[#16835b]">+ Add more essentials</button></section><aside className="h-fit rounded-[22px] bg-[#164e3a] p-6 text-white"><h3 className="text-lg font-extrabold">Budget check</h3><label className="mt-4 block text-xs font-semibold text-[#cbdccc]">Your shopping budget</label><div className="mt-2 flex items-center rounded-xl bg-white px-3 text-[#243a2c]"><span className="font-bold">₦</span><input type="number" value={budget} min={1} onChange={e => setBudget(Math.max(1, Number(e.target.value)))} className="w-full bg-transparent p-2 text-sm font-bold outline-none"/></div><div className="mt-5 text-xs text-[#cbdccc]">Basket estimate</div><div className="mt-1 text-3xl font-extrabold">{money(basketTotal)}</div><div className={`mt-4 flex items-center gap-2 rounded-xl px-3 py-3 text-sm font-bold ${basketTotal <= budget ? "bg-[#dff1dc] text-[#205d3a]" : "bg-[#fff0d5] text-[#875d1c]"}`}>{basketTotal <= budget ? <CheckCircle2 size={17}/> : <AlertTriangle size={17}/>} {basketTotal <= budget ? `Within budget · ${money(budget - basketTotal)} left` : `${money(basketTotal - budget)} over budget`}</div><div className="mt-5 border-t border-white/20 pt-4 text-xs leading-5 text-[#cbdccc]">Basket total uses the displayed Wuse sample prices. Compare markets to plan where each item may cost less.</div></aside></div>}
+  const triggeredAlerts = useMemo(
+    () =>
+      alerts.filter((a) => {
+        const p = products.find((x) => x.name === a.name);
+        return p ? cheapestPrice(p).price <= a.target : false;
+      }),
+    [alerts, products],
+  );
 
-      {tab === "Price alerts" && <section className="mt-6 rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6"><div className="flex items-center justify-between"><div><h3 className="text-lg font-extrabold">Your price alerts</h3><p className="mt-1 text-sm text-[#7d887f]">In-app demo reminders based on sample prices. No push notifications are connected.</p></div><button onClick={() => setAlertForm(true)} className="flex items-center gap-2 rounded-xl bg-[#147b55] px-4 py-2.5 text-sm font-bold text-white"><Plus size={15}/> New alert</button></div><div className="mt-5 grid gap-3 sm:grid-cols-2">{alerts.map((a, i) => { const p = products.find(x => x.name === a.name); return <div key={`${a.name}${i}`} className="flex items-center gap-3 rounded-xl border border-[#e9ebe4] p-4"><div className="grid h-10 w-10 place-items-center rounded-xl bg-[#eff5ed] text-lg">{p?.icon ?? "🔔"}</div><div className="flex-1"><div className="text-sm font-extrabold">{a.name}</div><div className="mt-1 text-xs text-[#829083]">Notify me at or below {money(a.target)}</div></div><button onClick={() => { const next = alerts.filter((_, j) => i !== j); setAlerts(next); persist("pl-alerts", next); }} aria-label="Remove alert" className="text-[#909890] hover:text-red-500"><X size={16}/></button></div>; })}{alerts.length === 0 && <p className="py-8 text-sm text-[#839087]">No alerts set yet. Create one to track a target price.</p>}</div></section>}
+  const updateBasket = (name: string, qty: number) => {
+    const next = { ...basket };
+    if (qty <= 0) delete next[name];
+    else next[name] = qty;
+    setBasket(next);
+    saveLocal("pl-basket", next);
+  };
 
-      {tab === "Insights" && <Insights/>}
-      {tab === "Market insights" && <Insights/>}
-      {tab === "Submissions" && <section className="mt-6 rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6"><h3 className="text-lg font-extrabold">Community price review queue</h3><p className="mt-1 text-sm text-[#7d887f]">Only approved submissions are eligible to appear as verified prices. This demo uses local browser data.</p><div className="mt-4 divide-y divide-[#efefe9]">{submissions.map((s, i) => <div key={`${s.name}${i}`} className="flex flex-wrap items-center gap-3 py-4"><div className="min-w-0 flex-1"><div className="text-sm font-extrabold">{s.name} · {money(s.price)}</div><div className="mt-1 text-xs text-[#839087]">{s.market} · submitted just now</div></div><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${s.status === "Approved" ? "bg-[#eaf5e9] text-[#147b55]" : s.status === "Flagged" ? "bg-[#fff1db] text-[#94671d]" : s.status === "Rejected" ? "bg-[#fff0ec] text-[#a34b3d]" : "bg-[#f2f1ec] text-[#767e75]"}`}>{s.status}</span>{s.status === "Pending review" && <div className="flex gap-2"><button onClick={() => review(i, "Approved")} className="rounded-lg bg-[#147b55] px-3 py-2 text-xs font-bold text-white">Approve</button><button onClick={() => review(i, "Flagged")} className="rounded-lg border border-[#e6d6b8] px-3 py-2 text-xs font-bold text-[#8b6324]">Flag</button><button onClick={() => review(i, "Rejected")} className="rounded-lg border border-[#efd9d3] px-3 py-2 text-xs font-bold text-[#a34b3d]">Reject</button></div>}</div>)}{submissions.length === 0 && <p className="py-8 text-sm text-[#839087]">No submissions in the review queue.</p>}</div></section>}
-      {tab === "My listings" && <section className="mt-6 rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6"><div className="flex justify-between"><div><h3 className="text-lg font-extrabold">Your product listings</h3><p className="mt-1 text-sm text-[#7d887f]">Sample vendor listings stay in this browser.</p></div><button onClick={() => setVendorForm(true)} className="flex h-fit items-center gap-2 rounded-xl bg-[#147b55] px-4 py-2.5 text-sm font-bold text-white"><Plus size={15}/> Add listing</button></div><div className="mt-4 divide-y divide-[#efefe9]">{vendors.map((v, i) => <div key={i} className="flex justify-between py-4"><div className="text-sm font-bold">{v.product}<div className="mt-1 text-xs text-[#839087]">{v.name}</div></div><span className="text-sm font-extrabold text-[#147b55]">{money(v.price)}</span></div>)}</div></section>}
-      {tab === "Business profile" && <section className="mt-6 rounded-[22px] border border-[#ebe9df] bg-white p-6"><div className="mx-auto max-w-lg text-center"><div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[#eaf4e9] text-[#147b55]"><Store/></div><h3 className="mt-4 text-xl font-extrabold">Grow your market presence</h3><p className="mt-2 text-sm leading-6 text-[#7d887f]">Set up a vendor listing using this browser demo. Business profiles and product prices are not published online.</p><button onClick={() => setVendorForm(true)} className="mt-5 rounded-xl bg-[#147b55] px-5 py-3 text-sm font-bold text-white">Create a listing</button></div></section>}
-      {tab === "Users & vendors" && <AdminStats vendors={vendors.length} submissions={submissions.length}/>}
-      {tab === "Market data" && <section className="mt-6 rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6"><div className="flex flex-wrap items-end justify-between gap-3"><div><h3 className="text-lg font-extrabold">Market coverage</h3><p className="mt-1 text-sm text-[#7d887f]">Physical market directory · current values appear only after source verification</p></div><span className="rounded-lg bg-[#fff5df] px-2.5 py-1.5 text-[10px] font-extrabold text-[#94671d]">NO LIVE FEED CONNECTED</span></div><div className="mt-5 space-y-5">{[{ city: "Abuja", state: "FCT", markets: [{ name: "Wuse Market", area: "Wuse, Municipal" }, { name: "Garki Model Market", area: "Garki, Municipal" }, { name: "Nyanya Market", area: "Nyanya, Municipal" }] }, { city: "Kano", state: "Kano State", markets: [{ name: "Kurmi Market", area: "Kano Municipal" }, { name: "Sabon Gari Market", area: "Fagge" }] }, { city: "Kaduna", state: "Kaduna State", markets: [{ name: "Kaduna Central Market", area: "Kaduna North" }, { name: "Sabon Tasha Market", area: "Kaduna South" }] }, { city: "Dutse", state: "Jigawa State", markets: [{ name: "Dutse Main Market", area: "Dutse" }] }].map(group => <div key={group.city}><div className="mb-2 flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#526b57]"><MapPin size={14} className="text-[#16835b]"/>{group.city}<span className="font-medium normal-case tracking-normal text-[#90988f]">· {group.state}</span></div><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{group.markets.map(market => <article key={market.name} className="rounded-xl border border-[#e9ebe4] bg-[#fcfcf9] p-4"><div className="flex items-start justify-between gap-2"><div><div className="text-sm font-extrabold">{market.name}</div><div className="mt-1 text-xs text-[#839087]">{market.area}</div></div><span className="shrink-0 rounded-full bg-[#fff2dd] px-2 py-1 text-[9px] font-extrabold text-[#8a641f]">NO VERIFIED PRICE</span></div><div className="mt-4 border-t border-[#eceee7] pt-3 text-[11px] leading-4 text-[#778279]">No current vendor or community price has been verified for this market. We’ll show in-person and online values separately when verified submissions are available.</div></article>)}</div></div>)}</div><div className="mt-5 rounded-xl bg-[#f5f7ef] p-3 text-xs leading-5 text-[#667364]">Market names indicate planned directory coverage; they do not imply active Naijaprice data collection or current prices. No live online or physical-market feed is connected, so no prices are presented for these locations.</div></section>}
-      {tab === "Reports" && <Insights/>}
-      </section>
+  const updateBudget = (value: number) => {
+    setBudget(value);
+    saveLocal("pl-budget", value);
+  };
 
-      <section id="impact" className="mt-9 scroll-mt-24 rounded-[24px] bg-[#eaf2e8] p-5 sm:p-7"><div className="flex flex-wrap items-end justify-between gap-3"><div><span className="text-xs font-extrabold uppercase tracking-[1.3px] text-[#16835b]">THE PRICE LENS IMPACT</span><h2 className="mt-1 text-2xl font-extrabold tracking-tight">Better information. Stronger communities.</h2><p className="mt-1 text-xs text-[#758279]">Illustrative MVP targets · not live platform metrics</p></div><span className="rounded-lg bg-white px-3 py-1.5 text-[10px] font-extrabold text-[#8c6727]">DEMO FIGURES</span></div><div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">{[["People reached", "1,240", <Users size={17}/>], ["Active vendors", "86", <Store size={17}/>], ["Verified prices", "342", <ShieldCheck size={17}/>], ["Markets", "3", <MapPin size={17}/>], ["Products tracked", "28", <Package size={17}/>], ["Household savings", "₦2.8m", <CircleDollarSign size={17}/>]].map(([label, value, icon]) => <div key={String(label)} className="rounded-xl border border-[#dce8d9] bg-white/85 p-3.5"><div className="text-[#16835b]">{icon}</div><div className="mt-2 text-xl font-extrabold">{value}</div><div className="mt-1 text-[10px] font-semibold text-[#738076]">{label}</div></div>)}</div><div className="mt-5 border-t border-[#d5e1d3] pt-4"><h3 className="text-xs font-extrabold uppercase tracking-wider text-[#536b57]">Our growth roadmap</h3><div className="mt-3 grid gap-2 sm:grid-cols-3">{[["01 · Starting here", "Wuse, Garki & Nyanya", "Selected Abuja markets"], ["02 · Next up", "Lagos & Kano", "Expand market partnerships"], ["03 · Looking ahead", "Across Nigeria", "More cities, more communities"]].map(([step, title, desc]) => <div key={step} className="flex gap-3 rounded-xl bg-white/65 p-3"><div className="text-[10px] font-extrabold text-[#16835b]">{step}</div><div><div className="text-xs font-extrabold">{title}</div><div className="mt-1 text-[10px] text-[#7c897e]">{desc}</div></div></div>)}</div></div></section>
+  const addAlert = () => {
+    const target = Number(alertTarget);
+    if (!Number.isFinite(target) || target < 1) {
+      return toast.error("Enter a valid target price");
+    }
+    const next: PriceAlert[] = [
+      ...alerts,
+      { id: `a-${Date.now()}`, name: alertName, target, createdAt: TODAY },
+    ];
+    setAlerts(next);
+    saveLocal("pl-alerts", next);
+    setAlertForm(false);
+    setAlertTarget("");
+    const product = products.find((p) => p.name === alertName);
+    if (product && cheapestPrice(product).price <= target) {
+      toast.success(`Alert saved — ${alertName} is already at or below ${money(target)}!`);
+    } else {
+      toast.success("In-app price alert saved");
+    }
+  };
 
-      <section id="plans" className="mt-9 scroll-mt-24"><div className="text-center"><div className="text-xs font-extrabold uppercase tracking-[1.3px] text-[#16835b]">BUILT FOR EVERY SIDE OF THE MARKET</div><h2 className="mt-2 text-2xl font-extrabold tracking-tight">Useful for your household. Valuable for your business.</h2></div><div className="mt-5 grid gap-4 md:grid-cols-3">{[["For households", "Free", "Compare everyday essentials, plan your basket and set price targets.", "Consumer access is free"], ["For vendors", "Vendor plans", "Create a business profile, list products and share price updates.", "Subscription model planned"], ["For organisations", "Research reports", "Market research and aggregated insights for institutions and businesses.", "Reports planned"]].map(([title, price, desc, note], i) => <div key={title} className={`rounded-[20px] border p-5 ${i === 1 ? "border-[#147b55] bg-[#eff6ec]" : "border-[#ebe9df] bg-white"}`}><div className="flex items-center justify-between"><h3 className="font-extrabold">{title}</h3>{i === 1 && <span className="rounded-full bg-[#d8ebd5] px-2 py-1 text-[9px] font-extrabold text-[#147b55]">FOR BUSINESS</span>}</div><div className="mt-3 text-xl font-extrabold text-[#147b55]">{price}</div><p className="mt-2 min-h-12 text-xs leading-5 text-[#758078]">{desc}</p><div className="mt-4 flex items-center gap-2 border-t border-[#ebece4] pt-3 text-[10px] font-bold text-[#778479]"><Check size={13} className="text-[#16835b]"/>{note}</div></div>)}</div><p className="mt-3 text-center text-[10px] text-[#858d85]">Payment, premium subscriptions and business report delivery are not connected in this MVP.</p></section>
-    </main>
-    <footer className="border-t border-[#e8e6dc] bg-[#fffefa]"><div className="mx-auto flex max-w-[1440px] flex-col justify-between gap-3 px-4 py-6 text-xs text-[#778279] sm:flex-row sm:items-center sm:px-8"><div className="font-extrabold text-[#294735]">Price<span className="text-[#16835b]">Lens</span><span className="ml-3 font-normal text-[#889189]">See Prices. Predict Changes. Make Better Decisions.</span></div><div className="flex items-center gap-2"><CircleHelp size={14}/> Sample data only · Not financial advice</div></div></footer>
+  const addSubmission = () => {
+    const price = Number(formPrice);
+    if (!formName.trim() || !formUnit.trim() || !Number.isFinite(price) || price < 1 || !formDate) {
+      return toast.error("Enter product, market, valid price, unit, and date");
+    }
+    const next: PriceSubmission[] = [
+      {
+        id: `s-${Date.now()}`,
+        name: formName.trim(),
+        market: formMarket,
+        price,
+        unit: formUnit.trim(),
+        date: formDate,
+        photoName: photoName || undefined,
+        status: "Pending review",
+        submittedAt: TODAY,
+      },
+      ...submissions,
+    ];
+    setSubmissions(next);
+    saveLocal("pl-submissions", next);
+    setShowForm(false);
+    setFormName("");
+    setFormPrice("");
+    setFormUnit("");
+    setFormDate(TODAY);
+    setPhotoName("");
+    toast.success("Price submitted for admin review");
+  };
 
-    {showForm && <Modal title="Share a community price" close={() => setShowForm(false)}><p className="mb-4 text-xs leading-5 text-[#758078]">Your submission is saved in this browser demo and will remain pending until an admin reviews it.</p><label className="field-label">Product name</label><input value={formName} onChange={e => setFormName(e.target.value)} placeholder="e.g. local rice" className="field-input"/><label className="field-label">Market</label><select value={formMarket} onChange={e => setFormMarket(e.target.value)} className="field-input"><option>Wuse Market</option><option>Garki Model Market</option><option>Nyanya Market</option></select><label className="field-label">Price (₦)</label><input type="number" min="1" value={formPrice} onChange={e => setFormPrice(e.target.value)} placeholder="e.g. 7800" className="field-input"/><label className="field-label">Unit or size</label><input placeholder="e.g. paint bucket" className="field-input"/><label className="field-label">Photo (optional)</label><label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-[#d7dfd5] p-3 text-xs font-semibold text-[#738076]"><Camera size={16}/> Choose photo<input type="file" accept="image/*" className="hidden"/></label><button onClick={addSubmission} className="mt-5 w-full rounded-xl bg-[#147b55] py-3 text-sm font-bold text-white">Submit for review</button></Modal>}
-    {alertForm && <Modal title="Create a price alert" close={() => setAlertForm(false)}><p className="mb-4 text-xs leading-5 text-[#758078]">Alerts are stored in this browser. No email or push notification service is connected.</p><label className="field-label">Product</label><select value={alertName} onChange={e => setAlertName(e.target.value)} className="field-input">{products.map(p => <option key={p.name}>{p.name}</option>)}</select><label className="field-label">Target price (₦)</label><input type="number" min="1" value={alertTarget} onChange={e => setAlertTarget(e.target.value)} placeholder="Alert me at or below" className="field-input"/><button onClick={addAlert} className="mt-5 w-full rounded-xl bg-[#147b55] py-3 text-sm font-bold text-white">Save alert</button></Modal>}
-    {vendorForm && <Modal title="Add a vendor listing" close={() => setVendorForm(false)}><p className="mb-4 text-xs leading-5 text-[#758078]">This local demo listing is not published to a marketplace.</p><label className="field-label">Business name</label><input value={vendorName} onChange={e => setVendorName(e.target.value)} placeholder="Your shop or business" className="field-input"/><label className="field-label">Product</label><input value={vendorProduct} onChange={e => setVendorProduct(e.target.value)} placeholder="Product name and unit" className="field-input"/><label className="field-label">Price (₦)</label><input type="number" min="1" value={vendorPrice} onChange={e => setVendorPrice(e.target.value)} placeholder="Enter price" className="field-input"/><button onClick={addVendorListing} className="mt-5 w-full rounded-xl bg-[#147b55] py-3 text-sm font-bold text-white">Save listing</button></Modal>}
-  </div>;
+  const addVendorListing = () => {
+    const price = Number(vendorPrice);
+    if (!vendorName.trim() || !vendorProduct.trim() || !vendorUnit.trim() || !Number.isFinite(price) || price < 1) {
+      return toast.error("Complete every field with a valid price");
+    }
+    const next: VendorListing[] = [
+      {
+        id: `v-${Date.now()}`,
+        businessName: vendorName.trim(),
+        product: vendorProduct.trim(),
+        market: vendorMarket,
+        unit: vendorUnit.trim(),
+        price,
+        updatedAt: TODAY,
+      },
+      ...vendors,
+    ];
+    setVendors(next);
+    saveLocal("pl-vendors", next);
+    setVendorProduct("");
+    setVendorPrice("");
+    setVendorForm(false);
+    toast.success("Vendor listing saved to demo");
+  };
+
+  const updateVendorPrice = (id: string, price: number) => {
+    const next = vendors.map((v) => (v.id === id ? { ...v, price, updatedAt: TODAY } : v));
+    setVendors(next);
+    saveLocal("pl-vendors", next);
+    toast.success("Listing price updated");
+  };
+
+  const deleteVendorListing = (id: string) => {
+    const next = vendors.filter((v) => v.id !== id);
+    setVendors(next);
+    saveLocal("pl-vendors", next);
+    toast.success("Listing removed");
+  };
+
+  const saveVendorProfile = (next: VendorProfile) => {
+    if (!next.businessName.trim()) {
+      return toast.error("Business name is required");
+    }
+    setVendorProfile(next);
+    setVendorName(next.businessName);
+    setVendorMarket(next.market);
+    saveLocal("pl-vendor-profile", next);
+    toast.success("Business profile saved");
+  };
+
+  const reviewSubmission = (id: string, status: SubmissionStatus) => {
+    const next = submissions.map((s) => (s.id === id ? { ...s, status } : s));
+    setSubmissions(next);
+    saveLocal("pl-submissions", next);
+    toast.success(`Submission marked as ${status}`);
+  };
+
+  const addCategory = (cat: string) => {
+    if (categories.some((c) => c.toLowerCase() === cat.toLowerCase())) {
+      return toast.error("Category already exists");
+    }
+    const next = [...categories, cat];
+    setCategories(next);
+    saveLocal("pl-categories", next);
+    toast.success(`Added category "${cat}"`);
+  };
+
+  const removeCategory = (cat: string) => {
+    const next = categories.filter((c) => c !== cat);
+    setCategories(next);
+    saveLocal("pl-categories", next);
+    toast.success(`Removed category "${cat}"`);
+  };
+
+  const addMarket = (market: MarketDirectoryItem) => {
+    const next = [...markets, market];
+    setMarkets(next);
+    saveLocal("pl-markets", next);
+    toast.success(`Added ${market.name}`);
+  };
+
+  const pendingCount = submissions.filter((s) => s.status === "Pending review").length;
+
+  return (
+    <div className="min-h-screen bg-[#f8f7f1] text-[#23342b]">
+      <header className="sticky top-0 z-40 border-b border-[#e8e6dc] bg-[#fffefa]/95 backdrop-blur">
+        <div className="mx-auto flex h-[72px] max-w-[1440px] items-center justify-between px-4 sm:px-8">
+          <a href="#home" className="flex items-center gap-2.5">
+            <div className="grid h-10 w-10 place-items-center rounded-2xl bg-[#147b55] text-white">
+              <Search size={22} strokeWidth={2.6} />
+            </div>
+            <span className="text-[22px] font-extrabold tracking-[-1px]">
+              Price<span className="text-[#16835b]">Lens</span>
+            </span>
+          </a>
+
+          <nav className="hidden items-center gap-7 lg:flex">
+            <a className="text-sm font-semibold text-[#516056] hover:text-[#147b55]" href="#dashboard">
+              Explore prices
+            </a>
+            <a
+              className="text-sm font-semibold text-[#516056] hover:text-[#147b55]"
+              href="#dashboard"
+              onClick={() => setTab(role === "consumer" ? "Insights" : role === "vendor" ? "Market insights" : "Reports")}
+            >
+              Market insights
+            </a>
+            <a className="text-sm font-semibold text-[#516056] hover:text-[#147b55]" href="#impact">
+              Our impact
+            </a>
+            <a className="text-sm font-semibold text-[#516056] hover:text-[#147b55]" href="#plans">
+              For business
+            </a>
+          </nav>
+
+          <div className="flex items-center gap-2">
+            <a
+              href="/login"
+              className="hidden rounded-xl px-3 py-2 text-sm font-bold text-[#42604b] hover:bg-[#f1f5ee] sm:block"
+            >
+              Log in
+            </a>
+            <a
+              href="/signup"
+              className="hidden rounded-xl bg-[#147b55] px-3.5 py-2.5 text-sm font-bold text-white hover:bg-[#0f6848] sm:block"
+            >
+              Create account
+            </a>
+            <button
+              onClick={() => setMobileMenu(!mobileMenu)}
+              className="rounded-xl p-2 lg:hidden"
+              aria-label="Toggle navigation"
+            >
+              {mobileMenu ? <X /> : <Menu />}
+            </button>
+            <button
+              onClick={() => {
+                setRole("consumer");
+                setTab("Price alerts");
+                document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" });
+              }}
+              className="relative rounded-xl border border-[#e8e6dc] bg-white p-2.5 text-[#147b55]"
+              aria-label="Alerts"
+            >
+              <Bell size={19} />
+              {triggeredAlerts.length > 0 && (
+                <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#e6a43b] px-1 text-[9px] font-bold text-white">
+                  {triggeredAlerts.length}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {mobileMenu && (
+          <div className="border-t bg-white px-4 py-3 lg:hidden">
+            {nav.map((item) => (
+              <button
+                key={item}
+                onClick={() => {
+                  setTab(item);
+                  setMobileMenu(false);
+                  document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" });
+                }}
+                className="block w-full border-b border-[#f0efe9] py-3 text-left text-sm font-semibold"
+              >
+                {item}
+              </button>
+            ))}
+            <div className="mt-3 grid grid-cols-2 gap-2 pt-2">
+              <a
+                href="/login"
+                className="rounded-xl border border-[#dce6da] px-3 py-3 text-center text-sm font-bold text-[#42604b]"
+              >
+                Log in
+              </a>
+              <a
+                href="/signup"
+                className="rounded-xl bg-[#147b55] px-3 py-3 text-center text-sm font-bold text-white"
+              >
+                Create account
+              </a>
+            </div>
+          </div>
+        )}
+      </header>
+
+      <main id="home" className="mx-auto max-w-[1440px] px-4 pb-16 sm:px-8">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ead9b5] bg-[#fff7e6] px-4 py-2.5 text-xs font-semibold text-[#785819]">
+          <div className="flex items-center gap-2">
+            <Sparkles size={15} className="shrink-0" />
+            <span>
+              DEMO MODE · Prices and metrics are illustrative sample data, not live market quotes.
+              Changes save in this browser until PostgreSQL (`DATABASE_URL`) is connected.
+            </span>
+          </div>
+          <div className="flex items-center gap-1 rounded-lg bg-white/80 p-1">
+            {(["consumer", "vendor", "admin"] as Role[]).map((r) => (
+              <button
+                key={r}
+                onClick={() => switchRole(r)}
+                className={`rounded-md px-2.5 py-1 text-[11px] font-extrabold capitalize transition ${
+                  role === r ? "bg-[#147b55] text-white" : "text-[#52675a] hover:bg-[#eef3ea]"
+                }`}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Landing Hero */}
+        <section className="relative mt-5 overflow-hidden rounded-[28px] bg-[#eaf2e8] px-6 py-9 sm:px-10 lg:px-14 lg:py-12">
+          <div className="relative z-10 max-w-[650px]">
+            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#cbdcc8] bg-white/70 px-3 py-1.5 text-xs font-bold text-[#147b55]">
+              <span className="h-2 w-2 rounded-full bg-[#e7a63c]" /> MADE FOR EVERYDAY NIGERIANS
+            </div>
+            <h1 className="max-w-[600px] text-[34px] font-extrabold leading-[1.1] tracking-[-1.6px] text-[#1d392b] sm:text-[50px]">
+              Shop smarter.
+              <br />
+              <span className="text-[#16835b]">Stretch every naira.</span>
+            </h1>
+            <p className="mt-4 max-w-[465px] text-sm leading-6 text-[#52675a] sm:text-base">
+              Compare everyday food prices across Abuja markets, plan a budget-friendly basket, and
+              spot price trends before you shop.
+            </p>
+            <p className="mt-2 text-xs font-semibold text-[#62776a]">
+              See Prices. Predict Changes. Make Better Decisions.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button
+                onClick={() =>
+                  document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" })
+                }
+                className="flex items-center gap-2 rounded-xl bg-[#147b55] px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-[#0f6848]"
+              >
+                Explore prices <ArrowRight size={16} />
+              </button>
+              <button
+                onClick={() => setShowForm(true)}
+                className="rounded-xl border border-[#b6cbb8] bg-white/75 px-5 py-3 text-sm font-bold text-[#28513b] hover:bg-white"
+              >
+                Share a price
+              </button>
+              <a
+                href="/signup"
+                className="rounded-xl border border-[#b6cbb8] bg-white/75 px-5 py-3 text-sm font-bold text-[#28513b] hover:bg-white"
+              >
+                Register free
+              </a>
+            </div>
+          </div>
+
+          <div className="pointer-events-none absolute -right-8 bottom-[-80px] hidden h-[360px] w-[430px] items-center justify-center lg:flex">
+            <div className="absolute h-[280px] w-[280px] rounded-full bg-[#d4e5cf]" />
+            <div className="relative flex h-[225px] w-[300px] rotate-[-3deg] flex-col justify-between rounded-[35px] border-[10px] border-[#fffaf0] bg-[#d99a48] p-6 shadow-xl">
+              <div className="flex justify-between">
+                <span className="text-4xl">🥬</span>
+                <span className="text-4xl">🍅</span>
+                <span className="text-4xl">🧅</span>
+              </div>
+              <div className="flex items-center justify-between rounded-2xl bg-[#fffaf0] px-4 py-3">
+                <span className="text-sm font-extrabold text-[#36563d]">Best basket</span>
+                <span className="rounded-full bg-[#e9f2e6] px-3 py-1 text-xs font-bold text-[#147b55]">
+                  {money(bestBasket.total)}
+                </span>
+              </div>
+            </div>
+            <div className="absolute right-4 top-4 rounded-2xl bg-white p-4 shadow-lg">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#6d7a70]">
+                <MapPin size={13} className="text-[#147b55]" />{" "}
+                {bestBasket.market.toUpperCase()}
+              </div>
+              <div className="mt-1 text-lg font-extrabold text-[#147b55]">
+                Save {money(basketSavings)}
+              </div>
+            </div>
+            <div className="absolute bottom-8 left-0 rounded-full bg-[#fffaf0] px-4 py-3 text-2xl shadow-lg">
+              🌾
+            </div>
+          </div>
+          <div className="absolute -right-16 -top-24 h-64 w-64 rounded-full border-[32px] border-white/25" />
+        </section>
+
+        {/* Main Workspace */}
+        <section id="dashboard" className="scroll-mt-24 pt-9">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <div>
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[1.5px] text-[#16835b]">
+                <MapPin size={14} /> Abuja, Nigeria · {role} view
+              </div>
+              <h2 className="mt-1 text-2xl font-extrabold tracking-[-.8px] sm:text-[30px]">
+                {role === "consumer"
+                  ? "Find affordable essentials"
+                  : role === "vendor"
+                    ? "Vendor business dashboard"
+                    : "Admin operations & verification"}
+              </h2>
+              <p className="mt-1 text-sm text-[#748078]">
+                {role === "consumer"
+                  ? "Compare sample prices, plan your basket, and track price alerts."
+                  : role === "vendor"
+                    ? "Manage your business profile, upload products, and update prices."
+                    : "Review community price submissions, markets, categories, and insights."}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {role === "consumer" && (
+                <button
+                  onClick={() => setAlertForm(true)}
+                  className="flex items-center gap-2 rounded-xl border border-[#e1e5dc] bg-white px-4 py-2.5 text-sm font-bold text-[#355342]"
+                >
+                  <Bell size={15} /> Set an alert
+                </button>
+              )}
+              {role === "vendor" && (
+                <button
+                  onClick={() => setVendorForm(true)}
+                  className="flex items-center gap-2 rounded-xl bg-[#147b55] px-4 py-2.5 text-sm font-bold text-white"
+                >
+                  <Plus size={16} /> Add listing
+                </button>
+              )}
+              <button
+                onClick={() => setShowForm(true)}
+                className="flex items-center gap-2 rounded-xl bg-[#147b55] px-4 py-2.5 text-sm font-bold text-white"
+              >
+                <Plus size={16} /> Submit price
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Stat
+              icon={<ShoppingBasket size={19} />}
+              label="Best basket total"
+              value={money(bestBasket.total)}
+              foot={`At ${bestBasket.market}`}
+              color="green"
+            />
+            <Stat
+              icon={<ArrowDownRight size={20} />}
+              label="Potential savings"
+              value={money(basketSavings)}
+              foot={`vs. ${worstBasket.market}`}
+              color="gold"
+            />
+            <Stat
+              icon={<Store size={19} />}
+              label={role === "admin" ? "Pending reviews" : "Markets compared"}
+              value={role === "admin" ? String(pendingCount) : "3"}
+              foot={role === "admin" ? "Awaiting verification" : "Wuse · Garki · Nyanya"}
+              color="peach"
+            />
+            <Stat
+              icon={<TrendingUp size={19} />}
+              label={role === "consumer" ? "Triggered alerts" : "Vendor listings"}
+              value={
+                role === "consumer"
+                  ? `${triggeredAlerts.length} / ${alerts.length}`
+                  : String(vendors.length)
+              }
+              foot={role === "consumer" ? "In-app sample alerts" : "Demo store items"}
+              color="blue"
+            />
+          </div>
+
+          <div className="mt-7 flex gap-1 overflow-x-auto border-b border-[#e5e6dc]">
+            {nav.map((item) => (
+              <button
+                key={item}
+                onClick={() => setTab(item)}
+                className={`whitespace-nowrap border-b-2 px-4 py-3 text-sm font-bold transition ${
+                  tab === item
+                    ? "border-[#16835b] text-[#16835b]"
+                    : "border-transparent text-[#849087] hover:text-[#35463a]"
+                }`}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+
+          {/* Overview Tab */}
+          {tab === "Overview" && role === "consumer" && (
+            <div className="mt-6 grid gap-5 xl:grid-cols-[1.55fr_1fr]">
+              <div className="rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6">
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                  <div>
+                    <h3 className="text-lg font-extrabold">Find your everyday essentials</h3>
+                    <p className="mt-1 text-xs text-[#7d887f]">
+                      Compare sample prices from pilot Abuja markets
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setTab("Compare prices")}
+                    className="flex items-center gap-1 text-xs font-bold text-[#16835b]"
+                  >
+                    Full comparison <ArrowRight size={14} />
+                  </button>
+                </div>
+
+                <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+                  <div className="relative flex-1">
+                    <Search
+                      size={17}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-[#87928a]"
+                    />
+                    <input
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder="Search rice, oil, tomatoes..."
+                      className="h-11 w-full rounded-xl border border-[#e7e9e1] bg-[#fcfcf9] pl-10 pr-3 text-sm outline-none focus:border-[#16835b]"
+                    />
+                  </div>
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="h-11 rounded-xl border border-[#e7e9e1] bg-[#fcfcf9] px-3 text-sm font-semibold outline-none"
+                  >
+                    <option>All items</option>
+                    {categories.map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="mt-4 divide-y divide-[#f0f0ea]">
+                  {filtered.slice(0, 6).map((p) => (
+                    <ProductRow
+                      key={p.id}
+                      product={p}
+                      onAdd={() => updateBasket(p.name, (basket[p.name] ?? 0) + 1)}
+                      quantity={basket[p.name] ?? 0}
+                    />
+                  ))}
+                </div>
+                {filtered.length === 0 && (
+                  <div className="py-8 text-center text-sm text-[#7d887f]">
+                    No matching essentials. Try another search.
+                  </div>
+                )}
+
+                <div className="mt-4 flex items-center gap-2 rounded-xl bg-[#f5f7ef] px-3 py-2.5 text-[11px] leading-4 text-[#657565]">
+                  <AlertTriangle size={14} className="shrink-0 text-[#c58b2a]" />
+                  Sample prices are illustrative and have not been verified as current market rates.
+                </div>
+              </div>
+
+              <div className="space-y-5">
+                <div className="rounded-[22px] bg-[#164e3a] p-5 text-white sm:p-6">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="text-xs font-bold uppercase tracking-[1px] text-[#b6d6bd]">
+                        SMART BASKET
+                      </div>
+                      <h3 className="mt-2 text-xl font-extrabold">Your shop, at a glance</h3>
+                    </div>
+                    <div className="grid h-10 w-10 place-items-center rounded-xl bg-white/10">
+                      <ShoppingBasket size={19} />
+                    </div>
+                  </div>
+                  <div className="mt-5 flex items-end justify-between">
+                    <div>
+                      <p className="text-xs text-[#c5d9c8]">Best market total</p>
+                      <p className="mt-1 text-3xl font-extrabold tracking-tight">
+                        {money(bestBasket.total)}
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => setTab("My basket")}
+                      className="rounded-lg bg-white px-3 py-2 text-xs font-bold text-[#164e3a]"
+                    >
+                      View basket
+                    </button>
+                  </div>
+                  <div className="mt-4 h-px bg-white/20" />
+                  <div className="mt-3 flex justify-between text-xs text-[#d6e4d6]">
+                    <span>{Object.keys(basket).length} items in basket</span>
+                    <span>Budget {money(budget)}</span>
+                  </div>
+                  <div className="mt-3 h-1.5 rounded-full bg-white/20">
+                    <div
+                      className={`h-full rounded-full ${
+                        bestBasket.total > budget ? "bg-[#e9a044]" : "bg-[#9ed39e]"
+                      }`}
+                      style={{
+                        width: `${Math.min(100, (bestBasket.total / Math.max(1, budget)) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-[22px] border border-[#ebe9df] bg-white p-5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-extrabold">In-app price alerts</h3>
+                    <button
+                      onClick={() => setTab("Price alerts")}
+                      className="text-xs font-bold text-[#16835b]"
+                    >
+                      Manage
+                    </button>
+                  </div>
+                  <div className="mt-3 space-y-2.5">
+                    {alerts.slice(0, 3).map((a) => {
+                      const p = products.find((x) => x.name === a.name);
+                      const best = p ? cheapestPrice(p) : null;
+                      const hit = best ? best.price <= a.target : false;
+                      return (
+                        <div
+                          key={a.id}
+                          className={`flex items-center justify-between rounded-xl border p-3 text-xs ${
+                            hit
+                              ? "border-[#b5d6b0] bg-[#eef7ec]"
+                              : "border-[#eceee6] bg-[#fcfcf9]"
+                          }`}
+                        >
+                          <div>
+                            <div className="font-extrabold">{a.name}</div>
+                            <div className="text-[#7d887f]">Target ≤ {money(a.target)}</div>
+                          </div>
+                          <span
+                            className={`rounded-full px-2 py-1 text-[10px] font-extrabold ${
+                              hit
+                                ? "bg-[#147b55] text-white"
+                                : "bg-[#f1f2ec] text-[#6d7a70]"
+                            }`}
+                          >
+                            {hit ? "TARGET HIT" : "WATCHING"}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === "Overview" && role === "vendor" && (
+            <VendorListingsPanel
+              vendors={vendors}
+              onOpenAdd={() => setVendorForm(true)}
+              onUpdatePrice={updateVendorPrice}
+              onDeleteListing={deleteVendorListing}
+            />
+          )}
+
+          {tab === "Overview" && role === "admin" && (
+            <AdminSubmissionsPanel submissions={submissions} onReview={reviewSubmission} />
+          )}
+
+          {/* Compare prices */}
+          {tab === "Compare prices" && (
+            <section className="mt-6 rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-extrabold">Compare market prices</h3>
+                  <p className="mt-1 text-sm text-[#7d887f]">
+                    Cheapest option highlighted · potential savings calculated per unit
+                  </p>
+                </div>
+                <div className="relative w-full sm:w-64">
+                  <Search
+                    size={16}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[#87928a]"
+                  />
+                  <input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Search products"
+                    className="h-10 w-full rounded-xl border border-[#e7e9e1] pl-9 pr-3 text-sm outline-none focus:border-[#16835b]"
+                  />
+                </div>
+              </div>
+              <div className="mt-5 overflow-x-auto">
+                <table className="w-full min-w-[760px] text-left">
+                  <thead>
+                    <tr className="border-b border-[#e9ebe4] text-[11px] uppercase tracking-wider text-[#869087]">
+                      <th className="pb-3 pl-2">Product / unit</th>
+                      <th className="pb-3">Wuse Market</th>
+                      <th className="pb-3">Garki Model</th>
+                      <th className="pb-3">Nyanya Market</th>
+                      <th className="pb-3">Best price</th>
+                      <th className="pb-3">Save</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((p) => {
+                      const best = cheapestPrice(p);
+                      const high = highestPrice(p);
+                      const diff = high.price - best.price;
+                      return (
+                        <tr key={p.id} className="border-b border-[#f1f1ec]">
+                          <td className="py-4 pl-2">
+                            <span className="mr-2 text-lg">{p.icon}</span>
+                            <span className="text-sm font-extrabold">{p.name}</span>
+                            <div className="ml-8 text-[11px] text-[#879189]">per {p.unit}</div>
+                          </td>
+                          {p.prices.map((price) => {
+                            const isBest = price.market === best.market;
+                            return (
+                              <td key={price.market} className="py-4 text-sm font-bold">
+                                <span className={isBest ? "text-[#147b55]" : ""}>
+                                  {money(price.price)}
+                                </span>
+                                <div
+                                  className={`mt-1 text-[10px] ${
+                                    price.change <= 0 ? "text-[#16835b]" : "text-[#c47b42]"
+                                  }`}
+                                >
+                                  {price.change > 0 ? "+" : ""}
+                                  {price.change}%
+                                </div>
+                              </td>
+                            );
+                          })}
+                          <td className="py-4">
+                            <span className="rounded-lg bg-[#eaf5e9] px-2.5 py-1.5 text-xs font-extrabold text-[#147b55]">
+                              {money(best.price)}
+                            </span>
+                            <div className="mt-1 text-[10px] text-[#829083]">{best.market}</div>
+                          </td>
+                          <td className="py-4 text-xs font-extrabold text-[#94671d]">
+                            {money(diff)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <div className="mt-4 rounded-xl bg-[#f5f7ef] p-3 text-xs leading-5 text-[#667364]">
+                Potential savings = highest minus lowest displayed sample price for each unit.
+                Demonstration data only.
+              </div>
+            </section>
+          )}
+
+          {/* Smart Shopping Basket */}
+          {tab === "My basket" && (
+            <ConsumerBasket
+              basket={basket}
+              products={products}
+              budget={budget}
+              setBudget={updateBudget}
+              updateBasket={updateBasket}
+              onAddMore={() => setTab("Compare prices")}
+            />
+          )}
+
+          {/* Price Alerts */}
+          {tab === "Price alerts" && (
+            <section className="mt-6 rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-extrabold">Your price alerts</h3>
+                  <p className="mt-1 text-sm text-[#7d887f]">
+                    In-app reminders checked against displayed sample prices. No push/email alerts
+                    are connected.
+                  </p>
+                </div>
+                <button
+                  onClick={() => setAlertForm(true)}
+                  className="flex items-center gap-2 rounded-xl bg-[#147b55] px-4 py-2.5 text-sm font-bold text-white"
+                >
+                  <Plus size={15} /> New alert
+                </button>
+              </div>
+              <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                {alerts.map((a) => {
+                  const p = products.find((x) => x.name === a.name);
+                  const best = p ? cheapestPrice(p) : null;
+                  const triggered = best ? best.price <= a.target : false;
+                  return (
+                    <div
+                      key={a.id}
+                      className={`flex items-center gap-3 rounded-xl border p-4 ${
+                        triggered ? "border-[#a8d1a2] bg-[#f1f9ef]" : "border-[#e9ebe4] bg-white"
+                      }`}
+                    >
+                      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#eff5ed] text-lg">
+                        {p?.icon ?? "🔔"}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-extrabold">{a.name}</span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold ${
+                              triggered
+                                ? "bg-[#147b55] text-white"
+                                : "bg-[#f2f1ec] text-[#767e75]"
+                            }`}
+                          >
+                            {triggered ? "TARGET HIT" : "WATCHING"}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-xs text-[#829083]">
+                          Target ≤ {money(a.target)}
+                          {best && ` · Current best: ${money(best.price)} (${best.market})`}
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => {
+                          const next = alerts.filter((x) => x.id !== a.id);
+                          setAlerts(next);
+                          saveLocal("pl-alerts", next);
+                        }}
+                        aria-label="Remove alert"
+                        className="text-[#909890] hover:text-red-500"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                  );
+                })}
+                {alerts.length === 0 && (
+                  <p className="py-8 text-sm text-[#839087]">
+                    No alerts set yet. Create one to track a target price.
+                  </p>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* Recharts Insights */}
+          {(tab === "Insights" || tab === "Market insights" || tab === "Reports") && (
+            <MarketInsights products={products} />
+          )}
+
+          {/* Vendor tabs */}
+          {tab === "My listings" && (
+            <VendorListingsPanel
+              vendors={vendors}
+              onOpenAdd={() => setVendorForm(true)}
+              onUpdatePrice={updateVendorPrice}
+              onDeleteListing={deleteVendorListing}
+            />
+          )}
+          {tab === "Business profile" && (
+            <VendorProfilePanel profile={vendorProfile} onSave={saveVendorProfile} />
+          )}
+
+          {/* Admin tabs */}
+          {tab === "Submissions" && (
+            <AdminSubmissionsPanel submissions={submissions} onReview={reviewSubmission} />
+          )}
+          {tab === "Users & vendors" && (
+            <AdminUsersPanel
+              vendors={vendors.length}
+              submissions={submissions.length}
+              categories={categories}
+              onAddCategory={addCategory}
+              onRemoveCategory={removeCategory}
+            />
+          )}
+          {tab === "Market data" && (
+            <AdminMarketsPanel markets={markets} onAddMarket={addMarket} />
+          )}
+        </section>
+
+        {/* Impact Dashboard & Growth Roadmap */}
+        <section id="impact" className="mt-9 scroll-mt-24 rounded-[24px] bg-[#eaf2e8] p-5 sm:p-7">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <span className="text-xs font-extrabold uppercase tracking-[1.3px] text-[#16835b]">
+                THE PRICELENS IMPACT
+              </span>
+              <h2 className="mt-1 text-2xl font-extrabold tracking-tight">
+                Better information. Stronger communities.
+              </h2>
+              <p className="mt-1 text-xs text-[#758279]">
+                Illustrative MVP targets · not live platform metrics
+              </p>
+            </div>
+            <span className="rounded-lg bg-white px-3 py-1.5 text-[10px] font-extrabold text-[#8c6727]">
+              DEMO FIGURES
+            </span>
+          </div>
+
+          <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            {[
+              ["Registered users", "1,240", <Users key="u" size={17} />],
+              ["Active vendors", String(86 + vendors.length), <Store key="s" size={17} />],
+              [
+                "Verified prices",
+                String(342 + submissions.filter((s) => s.status === "Approved").length),
+                <ShieldCheck key="sh" size={17} />,
+              ],
+              ["Pilot markets", String(markets.filter((m) => m.status === "Pilot").length), <MapPin key="m" size={17} />],
+              ["Products monitored", String(products.length), <Package key="p" size={17} />],
+              ["Est. household savings", "₦2.8m", <CircleDollarSign key="c" size={17} />],
+            ].map(([label, value, icon]) => (
+              <div
+                key={String(label)}
+                className="rounded-xl border border-[#dce8d9] bg-white/85 p-3.5"
+              >
+                <div className="text-[#16835b]">{icon}</div>
+                <div className="mt-2 text-xl font-extrabold">{value}</div>
+                <div className="mt-1 text-[10px] font-semibold text-[#738076]">{label}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-5 border-t border-[#d5e1d3] pt-4">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#536b57]">
+              Growth roadmap
+            </h3>
+            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              {[
+                ["01 · Pilot", "Wuse, Garki & Nyanya", "Selected Abuja markets"],
+                ["02 · Expansion", "Lagos, Kano & Kaduna", "Scale vendor & market partnerships"],
+                ["03 · Nationwide", "Across Nigeria", "More cities, deeper price intelligence"],
+              ].map(([step, title, desc]) => (
+                <div key={step} className="flex gap-3 rounded-xl bg-white/65 p-3">
+                  <div className="text-[10px] font-extrabold text-[#16835b]">{step}</div>
+                  <div>
+                    <div className="text-xs font-extrabold">{title}</div>
+                    <div className="mt-1 text-[10px] text-[#7c897e]">{desc}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Business Model */}
+        <section id="plans" className="mt-9 scroll-mt-24">
+          <div className="text-center">
+            <div className="text-xs font-extrabold uppercase tracking-[1.3px] text-[#16835b]">
+              BUSINESS MODEL
+            </div>
+            <h2 className="mt-2 text-2xl font-extrabold tracking-tight">
+              Free for households. Sustainable for growth.
+            </h2>
+          </div>
+          <div className="mt-5 grid gap-4 md:grid-cols-3">
+            {[
+              [
+                "For households",
+                "Free",
+                "Compare everyday essentials, plan smart baskets, and track in-app price alerts. Optional premium tier planned.",
+                "Free core access",
+              ],
+              [
+                "For vendors",
+                "Vendor subscriptions",
+                "Business profiles, product uploads, price updates, and local market demand insights.",
+                "Paid plans planned",
+              ],
+              [
+                "For institutions",
+                "Research reports",
+                "Aggregated price indices and commodity research reports for businesses, NGOs, and policy teams.",
+                "Reports planned",
+              ],
+            ].map(([title, price, desc, note], i) => (
+              <div
+                key={title}
+                className={`rounded-[20px] border p-5 ${
+                  i === 1 ? "border-[#147b55] bg-[#eff6ec]" : "border-[#ebe9df] bg-white"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <h3 className="font-extrabold">{title}</h3>
+                  {i === 1 && (
+                    <span className="rounded-full bg-[#d8ebd5] px-2 py-1 text-[9px] font-extrabold text-[#147b55]">
+                      FOR BUSINESS
+                    </span>
+                  )}
+                </div>
+                <div className="mt-3 text-xl font-extrabold text-[#147b55]">{price}</div>
+                <p className="mt-2 min-h-12 text-xs leading-5 text-[#758078]">{desc}</p>
+                <div className="mt-4 flex items-center gap-2 border-t border-[#ebece4] pt-3 text-[10px] font-bold text-[#778479]">
+                  <Check size={13} className="text-[#16835b]" />
+                  {note}
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="mt-3 text-center text-[10px] text-[#858d85]">
+            Payments, subscriptions, and automated report delivery are not connected in this MVP.
+          </p>
+        </section>
+      </main>
+
+      <footer className="border-t border-[#e8e6dc] bg-[#fffefa]">
+        <div className="mx-auto flex max-w-[1440px] flex-col justify-between gap-3 px-4 py-6 text-xs text-[#778279] sm:flex-row sm:items-center sm:px-8">
+          <div className="font-extrabold text-[#294735]">
+            Price<span className="text-[#16835b]">Lens</span>
+            <span className="ml-3 font-normal text-[#889189]">
+              See Prices. Predict Changes. Make Better Decisions.
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <CircleHelp size={14} /> Sample data clearly labeled · Not live financial or market
+            advice
+          </div>
+        </div>
+      </footer>
+
+      {showForm && (
+        <SubmissionModal
+          close={() => setShowForm(false)}
+          formName={formName}
+          setFormName={setFormName}
+          formMarket={formMarket}
+          setFormMarket={setFormMarket}
+          formPrice={formPrice}
+          setFormPrice={setFormPrice}
+          formUnit={formUnit}
+          setFormUnit={setFormUnit}
+          formDate={formDate}
+          setFormDate={setFormDate}
+          photoName={photoName}
+          setPhotoName={setPhotoName}
+          onSubmit={addSubmission}
+        />
+      )}
+
+      {alertForm && (
+        <AlertModal
+          close={() => setAlertForm(false)}
+          products={products}
+          alertName={alertName}
+          setAlertName={setAlertName}
+          alertTarget={alertTarget}
+          setAlertTarget={setAlertTarget}
+          onSubmit={addAlert}
+        />
+      )}
+
+      {vendorForm && (
+        <VendorListingModal
+          close={() => setVendorForm(false)}
+          vendorName={vendorName}
+          setVendorName={setVendorName}
+          vendorProduct={vendorProduct}
+          setVendorProduct={setVendorProduct}
+          vendorMarket={vendorMarket}
+          setVendorMarket={setVendorMarket}
+          vendorUnit={vendorUnit}
+          setVendorUnit={setVendorUnit}
+          vendorPrice={vendorPrice}
+          setVendorPrice={setVendorPrice}
+          onSubmit={addVendorListing}
+        />
+      )}
+    </div>
+  );
 }
 
-function Stat({ icon, label, value, foot, color }: { icon: React.ReactNode; label: string; value: string; foot: string; color: string }) { const colors: Record<string, string> = { green: "bg-[#e6f2e6] text-[#147b55]", gold: "bg-[#fff2d9] text-[#b47c20]", peach: "bg-[#fbe9df] text-[#b66c43]", blue: "bg-[#e8eff2] text-[#49768a]" }; return <div className="rounded-[18px] border border-[#ebe9df] bg-white p-4 sm:p-5"><div className="flex items-start justify-between"><span className="text-[11px] font-semibold leading-4 text-[#7d887f]">{label}</span><span className={`grid h-8 w-8 place-items-center rounded-xl ${colors[color]}`}>{icon}</span></div><div className="mt-2 text-xl font-extrabold tracking-tight sm:text-2xl">{value}</div><div className="mt-1 text-[10px] text-[#8a938b]">{foot}</div></div>; }
-function ProductRow({ product, onAdd, quantity }: { product: Product; onAdd: () => void; quantity: number }) { const best = product.prices.reduce((a, b) => a.price < b.price ? a : b); return <div className="flex items-center gap-3 py-3"><div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#f4f5ed] text-xl">{product.icon}</div><div className="min-w-0 flex-1"><div className="truncate text-sm font-extrabold">{product.name}</div><div className="mt-0.5 text-[10px] text-[#849087]">{product.unit} · lowest at {best.market}</div></div><div className="text-right"><div className="text-sm font-extrabold text-[#147b55]">{money(best.price)}</div><div className="text-[10px] text-[#879189]">best sample</div></div><button onClick={onAdd} className="ml-1 rounded-lg border border-[#dce9db] bg-[#f4f8f1] px-2.5 py-2 text-[10px] font-extrabold text-[#147b55] hover:bg-[#e5f2e3]">{quantity ? `+ Add (${quantity})` : "+ Add"}</button></div>; }
-function Modal({ title, close, children }: { title: string; close: () => void; children: React.ReactNode }) { return <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#17241c]/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4" onMouseDown={e => e.target === e.currentTarget && close()}><div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-[24px] bg-white p-5 shadow-2xl sm:rounded-[24px] sm:p-6"><div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-extrabold">{title}</h2><button onClick={close} className="rounded-lg p-2 text-[#748078] hover:bg-[#f3f4ef]"><X size={18}/></button></div>{children}</div></div>; }
-function Insights() { return <div className="mt-6 grid gap-5 lg:grid-cols-[1.2fr_.8fr]"><section className="rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6"><div className="flex items-start justify-between"><div><h3 className="text-lg font-extrabold">Staple price movement</h3><p className="mt-1 text-xs text-[#7d887f]">Illustrative average across selected markets</p></div><span className="rounded-lg bg-[#fff5df] px-2 py-1 text-[10px] font-extrabold text-[#94671d]">SAMPLE + ESTIMATE</span></div><div className="mt-7 flex h-52 items-end gap-3 border-b border-l border-[#e9ece5] px-3 pb-0 pt-4 sm:gap-5">{[{m:"Jan",h:60},{m:"Feb",h:73},{m:"Mar",h:67},{m:"Apr",h:85},{m:"May",h:76},{m:"Jun",h:69}].map((d,i)=><div key={d.m} className="flex h-full flex-1 flex-col items-center justify-end gap-2"><div className={`w-full max-w-12 rounded-t-lg ${i===5?"bg-[#e6b34e]":"bg-[#b9d8bf]"}`} style={{height:`${d.h}%`}}/><span className="pb-2 text-[10px] font-semibold text-[#859087]">{d.m}</span></div>)}</div><div className="mt-3 flex items-center gap-2 text-xs text-[#718074]"><span className="h-2 w-2 rounded-full bg-[#b9d8bf]"/> Historical sample <span className="ml-3 h-2 w-2 rounded-full bg-[#e6b34e]"/> Estimate</div><p className="mt-4 rounded-xl bg-[#f7f6f0] p-3 text-xs leading-5 text-[#718074]">This chart is illustrative demonstration data. The forward-looking estimate is not an AI prediction and is not based on a live data feed.</p></section><section className="rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6"><h3 className="text-lg font-extrabold">Market snapshot</h3><p className="mt-1 text-xs text-[#7d887f]">Indicative lowest sample price by market</p><div className="mt-5 space-y-4">{[["Nyanya Market", "₦76,000", 78], ["Wuse Market", "₦78,500", 82], ["Garki Model Market", "₦82,000", 91]].map(([m,v,w])=><div key={String(m)}><div className="mb-1.5 flex justify-between text-xs"><span className="font-bold">{m}</span><span className="font-extrabold text-[#147b55]">{v}</span></div><div className="h-2 rounded-full bg-[#f0f1eb]"><div className="h-full rounded-full bg-[#79b989]" style={{width:`${w}%`}}/></div></div>)}</div><div className="mt-6 rounded-xl bg-[#eaf4e9] p-3"><div className="flex items-center gap-2 text-xs font-extrabold text-[#21633f]"><BarChart3 size={15}/> Basket opportunity</div><p className="mt-1 text-xs leading-5 text-[#617967]">Shopping around may help reduce costs. Check unit sizes and travel costs before deciding.</p></div></section></div>; }
-function AdminStats({ vendors, submissions }: { vendors: number; submissions: number }) { return <div className="mt-6 grid gap-4 sm:grid-cols-3"><div className="rounded-[20px] border border-[#ebe9df] bg-white p-5"><Users className="text-[#16835b]"/><div className="mt-4 text-2xl font-extrabold">1,240</div><div className="mt-1 text-xs text-[#7d887f]">Sample consumer accounts</div></div><div className="rounded-[20px] border border-[#ebe9df] bg-white p-5"><Store className="text-[#16835b]"/><div className="mt-4 text-2xl font-extrabold">{86 + vendors}</div><div className="mt-1 text-xs text-[#7d887f]">Illustrative vendors · {vendors} local listings</div></div><div className="rounded-[20px] border border-[#ebe9df] bg-white p-5"><ShieldCheck className="text-[#16835b]"/><div className="mt-4 text-2xl font-extrabold">{submissions}</div><div className="mt-1 text-xs text-[#7d887f]">Local demo submissions</div></div><div className="rounded-[20px] border border-[#ebe9df] bg-white p-5 sm:col-span-3"><div className="flex items-start gap-3"><AlertTriangle className="mt-0.5 text-[#bd8c39]" size={18}/><div><div className="text-sm font-extrabold">Admin actions are a demonstration</div><p className="mt-1 text-xs leading-5 text-[#7d887f]">Approvals and role switching affect this browser only. This static MVP has no secure authentication, backend, or cross-user permissions. Do not use for real moderation or sensitive data.</p></div></div></div></div>; }
+function Stat({
+  icon,
+  label,
+  value,
+  foot,
+  color,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  foot: string;
+  color: string;
+}) {
+  const colors: Record<string, string> = {
+    green: "bg-[#e6f2e6] text-[#147b55]",
+    gold: "bg-[#fff2d9] text-[#b47c20]",
+    peach: "bg-[#fbe9df] text-[#b66c43]",
+    blue: "bg-[#e8eff2] text-[#49768a]",
+  };
+  return (
+    <div className="rounded-[18px] border border-[#ebe9df] bg-white p-4 sm:p-5">
+      <div className="flex items-start justify-between">
+        <span className="text-[11px] font-semibold leading-4 text-[#7d887f]">{label}</span>
+        <span className={`grid h-8 w-8 place-items-center rounded-xl ${colors[color]}`}>
+          {icon}
+        </span>
+      </div>
+      <div className="mt-2 text-xl font-extrabold tracking-tight sm:text-2xl">{value}</div>
+      <div className="mt-1 text-[10px] text-[#8a938b]">{foot}</div>
+    </div>
+  );
+}
+
+function ProductRow({
+  product,
+  onAdd,
+  quantity,
+}: {
+  product: Product;
+  onAdd: () => void;
+  quantity: number;
+}) {
+  const best = cheapestPrice(product);
+  return (
+    <div className="flex items-center gap-3 py-3">
+      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#f4f5ed] text-xl">
+        {product.icon}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm font-extrabold">{product.name}</div>
+        <div className="mt-0.5 text-[10px] text-[#849087]">
+          {product.unit} · lowest at {best.market}
+        </div>
+      </div>
+      <div className="text-right">
+        <div className="text-sm font-extrabold text-[#147b55]">{money(best.price)}</div>
+        <div className="text-[10px] text-[#879189]">best sample</div>
+      </div>
+      <button
+        onClick={onAdd}
+        className="ml-1 rounded-lg border border-[#dce9db] bg-[#f4f8f1] px-2.5 py-2 text-[10px] font-extrabold text-[#147b55] hover:bg-[#e5f2e3]"
+      >
+        {quantity ? `+ Add (${quantity})` : "+ Add"}
+      </button>
+    </div>
+  );
+}
