@@ -32,6 +32,7 @@ import {
   SubmissionModal,
   VendorListingModal,
 } from "@/components/PriceLensModals";
+import { ProductDetailModal } from "@/components/ProductDetailModal";
 import {
   AdminMarketsPanel,
   AdminSubmissionsPanel,
@@ -42,6 +43,7 @@ import {
 import {
   calculateBasketByMarket,
   cheapestPrice,
+  getPriceConfidence,
   getPriceIntelligence,
   INITIAL_CATEGORIES,
   INITIAL_MARKETS,
@@ -151,6 +153,7 @@ export default function Index() {
   const [showForm, setShowForm] = useState(false);
   const [alertForm, setAlertForm] = useState(false);
   const [vendorForm, setVendorForm] = useState(false);
+  const [detailProduct, setDetailProduct] = useState<Product | null>(null);
 
   // Submission form state
   const [formName, setFormName] = useState("");
@@ -753,12 +756,13 @@ export default function Index() {
                   </select>
                 </div>
 
-                <div className="mt-4 divide-y divide-[#f0f0ea]">
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
                   {filteredWithMatches.slice(0, 6).map(({ product, q }) => (
-                    <ProductRow
+                    <ProductCard
                       key={product.id}
                       product={product}
                       matchedLocal={q.matchedLocal}
+                      onOpen={() => setDetailProduct(product)}
                       onAdd={() => updateBasket(product.name, (basket[product.name] ?? 0) + 1)}
                       quantity={basket[product.name] ?? 0}
                     />
@@ -923,7 +927,11 @@ export default function Index() {
                     {filteredWithMatches.map(({ product: p }) => {
                       const intel = getPriceIntelligence(p);
                       return (
-                        <tr key={p.id} className="border-b border-[#f1f1ec]">
+                        <tr
+                          key={p.id}
+                          onClick={() => setDetailProduct(p)}
+                          className="cursor-pointer border-b border-[#f1f1ec] transition hover:bg-[#f6f7f5]"
+                        >
                           <td className="py-4 pl-2">
                             <span className="mr-2 text-lg">{p.icon}</span>
                             <span className="text-sm font-extrabold">{p.name}</span>
@@ -1264,6 +1272,22 @@ export default function Index() {
         onAddToBasket={(name) => updateBasket(name, (basket[name] ?? 0) + 1)}
       />
 
+      {detailProduct && (
+        <ProductDetailModal
+          product={detailProduct}
+          onClose={() => setDetailProduct(null)}
+          onAddToBasket={(name) => {
+            updateBasket(name, (basket[name] ?? 0) + 1);
+            toast.success(`Added ${name} to basket`);
+          }}
+          onSetAlert={(name) => {
+            setDetailProduct(null);
+            setAlertName(name);
+            setAlertForm(true);
+          }}
+        />
+      )}
+
       {showForm && (
         <SubmissionModal
           close={() => setShowForm(false)}
@@ -1348,45 +1372,74 @@ function Stat({
   );
 }
 
-function ProductRow({
+function ProductCard({
   product,
   matchedLocal,
+  onOpen,
   onAdd,
   quantity,
 }: {
   product: Product;
   matchedLocal?: string;
+  onOpen: () => void;
   onAdd: () => void;
   quantity: number;
 }) {
   const intel = getPriceIntelligence(product);
+  const conf = getPriceConfidence(intel.best);
+  const isUp = intel.best.change > 0;
   return (
-    <div className="flex items-center gap-3 py-3">
-      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#f4f5ed] text-xl">
-        {product.icon}
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="truncate text-sm font-extrabold">{product.name}</span>
-          <span className="rounded-full bg-[#eaf5e9] px-2 py-0.5 text-[9px] font-extrabold text-[#147b55]">
-            {intel.rating}
-          </span>
+    <article
+      onClick={onOpen}
+      className="cursor-pointer rounded-2xl border border-[#e6e9e4] bg-[#fcfcfa] p-4 transition hover:border-[#147b55] hover:bg-white hover:shadow-md"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#eef2ec] text-2xl">
+            {product.icon}
+          </div>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-extrabold text-[#164e3a]">{product.name}</div>
+            <div className="text-[11px] text-[#66736a]">per {product.unit}</div>
+          </div>
         </div>
-        <div className="mt-0.5 text-[10px] text-[#849087]">
-          {product.unit} · {intel.best.market} · {intel.best.status}
-          {matchedLocal && <span className="ml-1 font-bold text-[#147b55]">({matchedLocal})</span>}
+        <span
+          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+            isUp ? "bg-[#fdecea] text-[#c0392b]" : "bg-[#eaf5e9] text-[#147b55]"
+          }`}
+        >
+          {isUp ? "+" : ""}
+          {intel.best.change}%
+        </span>
+      </div>
+
+      <div className="mt-3 flex items-end justify-between gap-2">
+        <div>
+          <div className="text-lg font-extrabold text-[#164e3a]">{money(intel.best.price)}</div>
+          <div className="text-[11px] font-semibold text-[#147b55]">{intel.best.market}</div>
         </div>
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onAdd();
+          }}
+          className="rounded-xl bg-[#147b55] px-3 py-2 text-[11px] font-bold text-white hover:bg-[#0f6848]"
+        >
+          {quantity ? `+ Add (${quantity})` : "+ Add"}
+        </button>
       </div>
-      <div className="text-right">
-        <div className="text-sm font-extrabold text-[#147b55]">{money(intel.best.price)}</div>
-        <div className="text-[10px] text-[#879189]">best sample</div>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-1.5 border-t border-[#eceee8] pt-2.5 text-[10px] text-[#66736a]">
+        <span className="inline-flex items-center gap-1 font-semibold">
+          <ShieldCheck size={12} className="text-[#147b55]" /> {intel.best.status}
+        </span>
+        <span>
+          {intel.best.lastUpdated} · <b>{conf}</b>
+        </span>
       </div>
-      <button
-        onClick={onAdd}
-        className="ml-1 rounded-lg border border-[#dce9db] bg-[#f4f8f1] px-2.5 py-2 text-[10px] font-extrabold text-[#147b55] hover:bg-[#e5f2e3]"
-      >
-        {quantity ? `+ Add (${quantity})` : "+ Add"}
-      </button>
-    </div>
+      {matchedLocal && (
+        <div className="mt-1.5 text-[10px] font-bold text-[#147b55]">Matched {matchedLocal}</div>
+      )}
+    </article>
   );
 }

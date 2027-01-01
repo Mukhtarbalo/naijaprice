@@ -12,7 +12,55 @@ export type MarketPrice = {
   change: number;
   status: VerificationStatus;
   lastUpdated: string;
+  source?: string;
+  confidence?: "High" | "Medium" | "Low";
 };
+
+export type Contributor = {
+  name: string;
+  badge: "Verified Contributor" | "Trusted Contributor" | "New Contributor";
+  reputation: number;
+  verifiedSubmissions: number;
+  primaryMarket: string;
+};
+
+export const SAMPLE_CONTRIBUTORS: Contributor[] = [
+  {
+    name: "Amina S.",
+    badge: "Verified Contributor",
+    reputation: 95,
+    verifiedSubmissions: 42,
+    primaryMarket: "Nyanya Market",
+  },
+  {
+    name: "Chidi O.",
+    badge: "Trusted Contributor",
+    reputation: 87,
+    verifiedSubmissions: 26,
+    primaryMarket: "Wuse Market",
+  },
+  {
+    name: "Bola A.",
+    badge: "Trusted Contributor",
+    reputation: 82,
+    verifiedSubmissions: 19,
+    primaryMarket: "Garki Model Market",
+  },
+  {
+    name: "You (Demo)",
+    badge: "New Contributor",
+    reputation: 30,
+    verifiedSubmissions: 0,
+    primaryMarket: "Wuse Market",
+  },
+];
+
+export function getPriceConfidence(price: MarketPrice): "High" | "Medium" | "Low" {
+  if (price.confidence) return price.confidence;
+  if (price.status === "Verified Price") return "High";
+  if (price.status === "Community Reported") return "Medium";
+  return "Low";
+}
 
 export type LocalNames = {
   hausa?: string;

@@ -1,0 +1,16 @@
+{
+  "name": "NaijaPrice — PriceLens",
+  "short_name": "NaijaPrice",
+  "description": "Nigeria's Smart Shopping Intelligence Platform. Compare. Shop. Save.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f7f5",
+  "theme_color": "#164e3a",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "64x64 32x32 24x24 16x16",
+      "type": "image/x-icon"
+    }
+  ]
+}

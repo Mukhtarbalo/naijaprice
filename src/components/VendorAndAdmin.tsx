@@ -19,6 +19,7 @@ import {
 import {
   money,
   PILOT_MARKET_NAMES,
+  SAMPLE_CONTRIBUTORS,
   type MarketDirectoryItem,
   type PriceSubmission,
   type SubmissionStatus,
@@ -386,6 +387,57 @@ export function AdminUsersPanel({
           <div className="mt-1 text-xs text-[#8b6d31]">Add `DATABASE_URL` to connect live</div>
         </div>
       </div>
+
+      <section className="rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="flex items-center gap-2 text-base font-extrabold">
+              <Award size={17} className="text-[#e6a43b]" /> Contributor reputation leaderboard
+            </h3>
+            <p className="mt-1 text-xs text-[#7d887f]">
+              Rewards accurate market reporters with higher trust scores and verified badges (sample
+              data).
+            </p>
+          </div>
+          <span className="rounded-full bg-[#fff5df] px-2.5 py-1 text-[10px] font-extrabold text-[#94671d]">
+            DEMO SCORES
+          </span>
+        </div>
+        <div className="mt-4 divide-y divide-[#efefe9]">
+          {SAMPLE_CONTRIBUTORS.map((c) => (
+            <div key={c.name} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-extrabold text-[#164e3a]">{c.name}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold ${
+                      c.badge === "Verified Contributor"
+                        ? "bg-[#147b55] text-white"
+                        : c.badge === "Trusted Contributor"
+                          ? "bg-[#eaf5e9] text-[#147b55]"
+                          : "bg-[#f2f1ec] text-[#6d7a70]"
+                    }`}
+                  >
+                    {c.badge}
+                  </span>
+                </div>
+                <div className="mt-0.5 text-[11px] text-[#7d887f]">
+                  {c.primaryMarket} · {c.verifiedSubmissions} verified reports
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-sm font-extrabold text-[#164e3a]">{c.reputation}/100</div>
+                <div className="mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-[#eceee6]">
+                  <div
+                    className="h-full rounded-full bg-[#147b55]"
+                    style={{ width: `${c.reputation}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
 
       <section className="rounded-[22px] border border-[#ebe9df] bg-white p-5 sm:p-6">
         <h3 className="flex items-center gap-2 text-base font-extrabold">
