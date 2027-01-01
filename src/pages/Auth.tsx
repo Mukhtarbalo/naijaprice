@@ -19,19 +19,20 @@ export default function Auth({ mode }: { mode: AuthMode }) {
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const normalizedEmail = email.trim().toLowerCase();
     if (signup && name.trim().length < 2) return toast.error("Enter your name to continue");
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return toast.error("Enter a valid email address");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) return toast.error("Enter a valid email address");
     if (password.length < 8 || !/[A-Z]/.test(password) || !/[0-9]/.test(password) || !/[^A-Za-z0-9]/.test(password)) return toast.error("Use 8+ characters with an uppercase letter, number, and symbol");
     if (signup && password !== confirmPassword) return toast.error("Passwords do not match");
     if (signup && !accepted) return toast.error("Please agree to the terms to continue");
     setBusy(true);
     try {
       if (signup) {
-        const result = await authClient.signUp.email({ email, password, name: name.trim() });
+        const result = await authClient.signUp.email({ email: normalizedEmail, password, name: name.trim() });
         if (result.error) throw new Error(result.error.message || "Sign-up failed");
-        navigate(`/auth/verify-email?email=${encodeURIComponent(email)}`, { replace: true });
+        navigate(`/auth/verify-email?email=${encodeURIComponent(normalizedEmail)}`, { replace: true });
       } else {
-        const result = await authClient.signIn.email({ email, password });
+        const result = await authClient.signIn.email({ email: normalizedEmail, password });
         if (result.error) throw new Error(result.error.message || "Sign-in failed");
         toast.success("You’re signed in");
         navigate("/", { replace: true });
@@ -53,7 +54,7 @@ export default function Auth({ mode }: { mode: AuthMode }) {
     <section className="flex min-h-screen flex-col px-5 py-5 sm:px-10 lg:px-14 xl:px-20">
       <div className="flex items-center justify-between"><Link to="/" className="inline-flex items-center gap-1.5 text-xs font-bold text-[#718074] hover:text-[#147b55]"><ArrowLeft size={15}/> Back to Naijaprice</Link><div className="text-xs text-[#778279]">{signup ? "Already have an account?" : "New to Naijaprice?"} <Link className="font-extrabold text-[#147b55]" to={signup ? "/login" : "/signup"}>{signup ? "Log in" : "Create account"}</Link></div></div>
       <div className="mx-auto flex w-full max-w-[440px] flex-1 flex-col justify-center py-10">
-        <Link to="/" className="mb-8 flex w-fit items-center gap-2 lg:hidden"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#147b55] text-white"><Search size={19}/></span><span className="text-xl font-extrabold tracking-tight">Price<span className="text-[#16835b]">Lens</span></span></Link>
+        <Link to="/" className="mb-8 flex w-fit items-center gap-2 lg:hidden"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#147b55] text-white"><Search size={19}/></span><span className="text-xl font-extrabold tracking-tight">Naija<span className="text-[#16835b]">Price</span></span></Link>
         <div className="mb-6"><div className="mb-3 grid h-11 w-11 place-items-center rounded-2xl bg-[#e7f1e5] text-[#147b55]">{signup ? <ShoppingBasket size={21}/> : <LockKeyhole size={20}/>}</div><h2 className="text-[29px] font-extrabold tracking-[-1px] text-[#20372a]">{signup ? "Create your account" : "Welcome back"}</h2><p className="mt-2 text-sm leading-5 text-[#7b867d]">{signup ? "Verify your email to activate your Naijaprice account." : "Log in securely to pick up where you left off."}</p></div>
         <div className="mb-5 flex items-start gap-2 rounded-xl border border-[#dce9d9] bg-[#f0f7ed] p-3 text-[11px] leading-4 text-[#44634c]"><Mail size={15} className="mt-0.5 shrink-0"/><span>Email and one-time-code verification are connected. Phone/SMS verification requires a separately configured SMS provider.</span></div>
         <form onSubmit={submit} noValidate>
@@ -65,7 +66,7 @@ export default function Auth({ mode }: { mode: AuthMode }) {
         </form>
         <p className="mt-5 text-center text-[10px] text-[#929a92]">Your password is sent directly to Neon Auth over the same-origin secure auth proxy.</p>
       </div>
-      <div className="py-3 text-center text-[10px] text-[#9aa198]">© 2025 Naijaprice · See prices. Make better decisions.</div>
+      <div className="py-3 text-center text-[10px] text-[#9aa198]">© 2027 NaijaPrice · Compare. Shop. Save.</div>
     </section>
   </main>;
 }

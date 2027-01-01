@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -75,7 +75,9 @@ export default function Index() {
   const [tab, setTab] = useState("Overview");
   const [mobileMenu, setMobileMenu] = useState(false);
 
-  const [products] = useState<Product[]>(INITIAL_PRODUCTS);
+  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
+  const [liveDb, setLiveDb] = useState(false);
+  const [authRole, setAuthRole] = useState<Role | null>(null);
   const [categories, setCategories] = useState<string[]>(() =>
     loadSaved("pl-categories", INITIAL_CATEGORIES),
   );
@@ -174,6 +176,42 @@ export default function Index() {
   const [vendorUnit, setVendorUnit] = useState("50kg bag");
   const [vendorPrice, setVendorPrice] = useState("");
 
+  // Load live catalog and authenticated Neon data when available
+  useEffect(() => {
+    let active = true;
+    const syncLive = async () => {
+      try {
+        const res = await fetch("/api/products");
+        if (res.ok) {
+          const data = (await res.json()) as { products?: Product[] };
+          if (active && Array.isArray(data.products) && data.products.length > 0) {
+            setProducts(data.products);
+            setLiveDb(true);
+          }
+        }
+      } catch {
+        // Keep bundled fallback when offline
+      }
+
+      try {
+        const meRes = await fetch("/api/me");
+        if (meRes.ok) {
+          const me = (await meRes.json()) as { role?: Role };
+          if (active && me.role) {
+            setAuthRole(me.role);
+            setRole(me.role);
+          }
+        }
+      } catch {
+        // Not signed in
+      }
+    };
+    syncLive();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const switchRole = (nextRole: Role) => {
     setRole(nextRole);
     saveLocal("pl-role", nextRole);
@@ -261,11 +299,29 @@ export default function Index() {
     }
   };
 
-  const addSubmission = () => {
+  const addSubmission = async () => {
     const price = Number(formPrice);
     if (!formName.trim() || !formUnit.trim() || !Number.isFinite(price) || price < 1 || !formDate) {
       return toast.error("Enter product, market, valid price, unit, and date");
     }
+
+    let savedToDb = false;
+    try {
+      const res = await fetch("/api/submissions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productName: formName.trim(),
+          marketId: formMarket,
+          price,
+          unit: formUnit.trim(),
+        }),
+      });
+      if (res.ok) savedToDb = true;
+    } catch {
+      // Fallback to local state when unauthenticated or offline
+    }
+
     const next: PriceSubmission[] = [
       {
         id: `s-${Date.now()}`,
@@ -275,8 +331,8 @@ export default function Index() {
         unit: formUnit.trim(),
         date: formDate,
         photoName: photoName || undefined,
-        contributor: "You (Demo)",
-        trustScore: 75,
+        contributor: authRole ? "Verified Account" : "You (Demo)",
+        trustScore: authRole ? 80 : 75,
         status: "Pending review",
         submittedAt: TODAY,
       },
@@ -290,14 +346,37 @@ export default function Index() {
     setFormUnit("");
     setFormDate(TODAY);
     setPhotoName("");
-    toast.success("Price submitted for admin review");
+    toast.success(
+      savedToDb
+        ? "Price submitted directly to Neon for admin review!"
+        : "Price saved locally for review (sign in to sync to Neon)",
+    );
   };
 
-  const addVendorListing = () => {
+  const addVendorListing = async () => {
     const price = Number(vendorPrice);
     if (!vendorName.trim() || !vendorProduct.trim() || !vendorUnit.trim() || !Number.isFinite(price) || price < 1) {
       return toast.error("Complete every field with a valid price");
     }
+
+    let savedToDb = false;
+    try {
+      const res = await fetch("/api/listings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          businessName: vendorName.trim(),
+          productName: vendorProduct.trim(),
+          marketId: vendorMarket,
+          price,
+          unit: vendorUnit.trim(),
+        }),
+      });
+      if (res.ok) savedToDb = true;
+    } catch {
+      // Local fallback when not signed in as vendor
+    }
+
     const next: VendorListing[] = [
       {
         id: `v-${Date.now()}`,
@@ -315,7 +394,11 @@ export default function Index() {
     setVendorProduct("");
     setVendorPrice("");
     setVendorForm(false);
-    toast.success("Vendor listing saved to demo");
+    toast.success(
+      savedToDb
+        ? "Vendor listing saved directly to Neon!"
+        : "Vendor listing saved locally (sign in as vendor to sync to Neon)",
+    );
   };
 
   const updateVendorPrice = (id: string, price: number) => {
@@ -396,15 +479,15 @@ export default function Index() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8f7f1] pb-20 text-[#23342b] sm:pb-0">
+    <div className="min-h-screen overflow-x-hidden bg-[#f6f7f5] pb-24 text-[#23342b] sm:pb-0">
       <header className="sticky top-0 z-40 border-b border-[#e8e6dc] bg-[#fffefa]/95 backdrop-blur">
-        <div className="mx-auto flex h-[72px] max-w-[1440px] items-center justify-between px-4 sm:px-8">
-          <a href="#home" className="flex items-center gap-2.5">
-            <div className="grid h-10 w-10 place-items-center rounded-2xl bg-[#147b55] text-white">
-              <Search size={22} strokeWidth={2.6} />
+        <div className="mx-auto flex h-[64px] max-w-[1440px] items-center justify-between px-4 sm:h-[72px] sm:px-8">
+          <a href="#home" className="flex shrink-0 items-center gap-2">
+            <div className="grid h-9 w-9 place-items-center rounded-2xl bg-[#147b55] text-white sm:h-10 sm:w-10">
+              <Search size={20} strokeWidth={2.6} />
             </div>
-            <span className="text-[22px] font-extrabold tracking-[-1px]">
-              Price<span className="text-[#16835b]">Lens</span>
+            <span className="text-[20px] font-extrabold tracking-[-0.8px] text-[#164e3a] sm:text-[22px]">
+              Naija<span className="text-[#16835b]">Price</span>
             </span>
           </a>
 
@@ -498,20 +581,27 @@ export default function Index() {
       </header>
 
       <main id="home" className="mx-auto max-w-[1440px] px-4 pb-16 sm:px-8">
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ead9b5] bg-[#fff7e6] px-4 py-2.5 text-xs font-semibold text-[#785819]">
-          <div className="flex items-center gap-2">
-            <Sparkles size={15} className="shrink-0" />
+        <div
+          className={`mt-4 flex flex-col gap-2.5 rounded-xl border px-3.5 py-2.5 text-[11px] font-semibold sm:mt-5 sm:flex-row sm:items-center sm:justify-between sm:px-4 sm:text-xs ${
+            liveDb
+              ? "border-[#c4dfc1] bg-[#eef7ed] text-[#1f5c3a]"
+              : "border-[#ead9b5] bg-[#fff7e6] text-[#785819]"
+          }`}
+        >
+          <div className="flex items-start gap-2 sm:items-center">
+            <Sparkles size={15} className="mt-0.5 shrink-0 sm:mt-0" />
             <span>
-              DEMO MODE · Sample prices & estimates only (not live market feeds). Preview all 3
-              roles:
+              {liveDb
+                ? `NEON CONNECTED · Catalog loaded live from PostgreSQL${authRole ? ` · Signed in (${authRole})` : " · Seeded starter prices"}`
+                : "DEMO MODE · Sample prices & estimates only (not live market feeds)."}
             </span>
           </div>
-          <div className="flex items-center gap-1 rounded-lg bg-white/80 p-1">
+          <div className="flex w-full items-center gap-1 rounded-lg bg-white/85 p-1 sm:w-auto">
             {(["consumer", "vendor", "admin"] as Role[]).map((r) => (
               <button
                 key={r}
                 onClick={() => switchRole(r)}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-extrabold capitalize transition ${
+                className={`flex-1 rounded-md px-2.5 py-1.5 text-[11px] font-extrabold capitalize transition sm:flex-none sm:py-1 ${
                   role === r ? "bg-[#147b55] text-white" : "text-[#52675a] hover:bg-[#eef3ea]"
                 }`}
               >
@@ -1103,7 +1193,7 @@ export default function Index() {
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <span className="text-xs font-extrabold uppercase tracking-[1.3px] text-[#16835b]">
-                THE PRICELENS IMPACT
+                THE NAIJAPRICE IMPACT
               </span>
               <h2 className="mt-1 text-2xl font-extrabold tracking-tight">
                 Better information. Stronger communities.
@@ -1230,10 +1320,10 @@ export default function Index() {
 
       <footer className="border-t border-[#e8e6dc] bg-[#fffefa]">
         <div className="mx-auto flex max-w-[1440px] flex-col justify-between gap-3 px-4 py-6 text-xs text-[#778279] sm:flex-row sm:items-center sm:px-8">
-          <div className="font-extrabold text-[#294735]">
-            Price<span className="text-[#16835b]">Lens</span>
-            <span className="ml-3 font-normal text-[#889189]">
-              See Prices. Predict Changes. Make Better Decisions.
+          <div className="font-extrabold text-[#164e3a]">
+            Naija<span className="text-[#16835b]">Price</span>
+            <span className="ml-3 block font-normal text-[#889189] sm:inline">
+              Compare. Shop. Save.
             </span>
           </div>
           <div className="flex items-center gap-2">

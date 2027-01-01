@@ -56,3 +56,30 @@ CREATE TABLE IF NOT EXISTS public.price_forecasts (
 
 CREATE INDEX IF NOT EXISTS idx_price_forecasts_lookup
   ON public.price_forecasts (product_name, market_id, forecast_date);
+
+CREATE TABLE IF NOT EXISTS public.products (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  unit TEXT NOT NULL,
+  category TEXT NOT NULL,
+  icon TEXT NOT NULL DEFAULT '🛒',
+  local_names JSONB NOT NULL DEFAULT '{}'::jsonb,
+  history JSONB NOT NULL DEFAULT '[]'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.market_prices (
+  id BIGSERIAL PRIMARY KEY,
+  product_id TEXT NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
+  market TEXT NOT NULL,
+  price NUMERIC(12, 2) NOT NULL CHECK (price > 0),
+  change NUMERIC(6, 2) NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'Community Reported',
+  source TEXT NOT NULL DEFAULT 'Seeded catalog',
+  last_updated TEXT NOT NULL DEFAULT 'Recently updated',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (product_id, market)
+);
+
+CREATE INDEX IF NOT EXISTS idx_market_prices_product
+  ON public.market_prices (product_id);
